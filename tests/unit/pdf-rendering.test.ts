@@ -116,6 +116,53 @@ E=mc^2
     }),
   );
 });
+test("A short final editorial appendix moves together instead of leaving a small tail on a second page", async () => {
+  const [regular, bold] = await bytes;
+  const doc = document("unused");
+  doc.outputMode = "lesson";
+  doc.editorialVersion = "lesson-v2";
+  doc.sections.push({
+    id: "lesson-corrections",
+    title: "ShortAppendix",
+    level: 1,
+    sourceSegmentIds: [],
+    blocks: [],
+  });
+  const markdown =
+    "# Lezione\n\n" +
+    Array.from({ length: 20 }, (_, i) => `Body${i}`).join("\n\n") +
+    "\n\n## ShortAppendix\n\n" +
+    Array.from(
+      { length: 6 },
+      (_, i) =>
+        `- ${i === 0 ? "AppendixStart" : i === 5 ? "AppendixEnd" : "Nota"} ${"Un chiarimento specifico da controllare. ".repeat(4)}`,
+    ).join("\n");
+  const rendered = await renderLecturePdf(doc, markdown, { regular, bold });
+  const pdf = await PDFDocument.load(rendered);
+  pdf.registerFontkit(fontkit);
+  const plain = await pdf.embedFont(regular, { subset: false }),
+    strong = await pdf.embedFont(bold, { subset: false });
+  const streams = pdf.getPages().map((page) => {
+    const content = page.node.Contents();
+    const values = content instanceof PDFArray ? content.asArray() : [content!];
+    return values
+      .map((ref) => {
+        const stream = pdf.context.lookup(ref);
+        assert(stream instanceof PDFRawStream);
+        return Buffer.from(decodePDFRawStream(stream).decode()).toString(
+          "latin1",
+        );
+      })
+      .join("\n");
+  });
+  const locate = (value: string, heading = false) =>
+    streams.findIndex((s) =>
+      s.includes((heading ? strong : plain).encodeText(value).toString()),
+    );
+  assert(locate("AppendixStart") > locate("Body19"));
+  assert.equal(locate("AppendixStart"), locate("ShortAppendix", true));
+  assert.equal(locate("AppendixStart"), locate("AppendixEnd"));
+});
 test("Transcript PDF keeps literal Markdown, links, repetitions and unfinished TeX; plain edits replace the body only", async () => {
   const [regular, bold] = await bytes;
   const original = String.raw`Ehm, allora, allora. **parola** [sito](https://example.invalid) \(testo non chiuso`;

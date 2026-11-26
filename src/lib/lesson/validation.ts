@@ -6,7 +6,7 @@ import {
   schemaDiagnostics,
 } from "@/lib/notes/validation";
 import {
-  NOTES_RESULT_BYTES,
+  notesResultLimit,
   utf8Bytes,
   type NotesRequest,
   type NotesOutput,
@@ -24,9 +24,13 @@ export function acceptLessonOutput(
       schemaDiagnostics(parsed.error.issues),
     );
   const data = parsed.data;
+  const v2 = input.documentStyle === "lesson-v2";
   const sources = input.sources;
   const sections = data.sections.map((s, index) => ({
-    ...s,
+    title: s.title,
+    paragraphs: s.paragraphs,
+    bullets: s.bullets,
+    concepts: s.concepts,
     sourceIds: sources
       .filter((source) => data.sourceSections[source.id] === index)
       .map((source) => source.id),
@@ -60,6 +64,19 @@ export function acceptLessonOutput(
       .trim();
   const quoteWarnings: string[] = [];
   const corrections = data.corrections.map((correction) => {
+    if (
+      v2 &&
+      "importance" in correction &&
+      correction.importance === "substantive" &&
+      "note" in correction &&
+      !String(correction.note).trim()
+    ) {
+      correction.note =
+        correction.corrected +
+        (correction.confidence === "low"
+          ? " (ricostruzione da verificare)."
+          : ".");
+    }
     const preferred = sources.find((s) => s.id === correction.sourceId)!;
     const match = [preferred, ...sources.filter((s) => s !== preferred)].find(
       (s) => normalized(s.text).includes(normalized(correction.original)),
@@ -69,13 +86,22 @@ export function acceptLessonOutput(
     quoteWarnings.push(correction.sourceId);
     return { ...correction, quoteVerified: false, confidence: "low" as const };
   });
-  const base = validateNotesOutput(input, {
-    sections,
-    glossary: data.glossary,
-    uncertainties: [],
-    coveredSourceIds: [],
-  }) as NotesOutput;
-  if (quoteWarnings.length)
+  // STT uncertainty is a recognition/timing diagnostic, not a verdict on every
+  // sentence. V2 retains it in the raw transcript, not as generic lesson prose.
+  const base = validateNotesOutput(
+    v2
+      ? { ...input, sources: sources.map((s) => ({ ...s, uncertain: false })) }
+      : input,
+    {
+      sections,
+      glossary: v2
+        ? data.glossary.filter((term) => term.sourceIds.length > 0)
+        : data.glossary,
+      uncertainties: [],
+      coveredSourceIds: [],
+    },
+  ) as NotesOutput;
+  if (quoteWarnings.length && !v2)
     base.uncertainties.push({
       text: "Una citazione associata a una proposta di correzione non è stata riscontrata automaticamente nelle fonti di questa unità. Verificare la proposta sulla sbobinatura originale.",
       sourceIds: [...new Set(quoteWarnings)],
@@ -83,13 +109,37 @@ export function acceptLessonOutput(
   const result: NotesOutput = {
     ...base,
     lesson: {
+      ...(v2
+        ? {
+            editorialVersion: "lesson-v2" as const,
+            sectionTopics: data.sections.map((s) =>
+              "topicKey" in s ? String(s.topicKey) : s.title,
+            ),
+            reviewNotes:
+              "reviewNotes" in data
+                ? (data.reviewNotes as NonNullable<
+                    NotesOutput["lesson"]
+                  >["reviewNotes"])
+                : [],
+            audit:
+              "sourceInventory" in data && "conceptChecks" in data
+                ? ({
+                    sourceInventory: data.sourceInventory,
+                    conceptChecks: data.conceptChecks,
+                    unreferencedGlossary: data.glossary.filter(
+                      (term) => !term.sourceIds.length,
+                    ),
+                  } as NonNullable<NotesOutput["lesson"]>["audit"])
+                : undefined,
+          }
+        : {}),
       tables: data.tables,
       additions: data.additions,
       corrections,
       questions: data.questions,
     },
   };
-  if (utf8Bytes(JSON.stringify(result)) > NOTES_RESULT_BYTES)
+  if (utf8Bytes(JSON.stringify(result)) > notesResultLimit(input))
     contentError("lesson", "NOTES_SIZE", "normalized_response_too_large");
   return result;
 }

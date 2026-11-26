@@ -9,6 +9,7 @@ import {
   type SourceItem,
 } from "@/lib/shared/processing";
 import type { TranscriptSegment } from "@/lib/shared/types";
+import { boundedLessonContext } from "@/lib/lesson/context";
 
 // Below the server's 6,000 token/minute ceiling, including the repair prompt
 // and full completion budget. The server independently repeats this check.
@@ -40,27 +41,31 @@ export async function groupTextSources(
 ): Promise<TextUnit[]> {
   const units: TextUnit[] = [];
   let pending: SourceItem[] = [];
-  const effectiveContext =
-    context.documentStyle === "lesson-v1"
-      ? {
-          ...context,
-          lessonContext: (context.lessonContext ?? "").slice(
-            0,
-            profile === "groq" || mode === "outline" ? 700 : 120000,
-          ),
-        }
-      : context;
-  const contextId =
-    context.documentStyle === "lesson-v1"
-      ? digest([
-          {
-            id: profile,
-            text: effectiveContext.lessonContext ?? "",
-            uncertain: false,
-          },
-        ]).slice(0, 8)
-      : "";
-  const prefix = `${context.documentStyle === "lesson-v1" ? `lesson3-${contextId}-` : ""}${mode === "notes" ? "batch" : "batch-outline"}`;
+  const effectiveContext = context.documentStyle
+    ? {
+        ...context,
+        lessonContext: (context.documentStyle === "lesson-v2"
+          ? boundedLessonContext(context.lessonContext ?? "")
+          : (context.lessonContext ?? "")
+        ).slice(
+          0,
+          profile === "groq" ||
+            (mode === "outline" && context.documentStyle !== "lesson-v2")
+            ? 700
+            : 120000,
+        ),
+      }
+    : context;
+  const contextId = context.documentStyle
+    ? digest([
+        {
+          id: profile,
+          text: effectiveContext.lessonContext ?? "",
+          uncertain: false,
+        },
+      ]).slice(0, 8)
+    : "";
+  const prefix = `${context.documentStyle ? `${context.documentStyle === "lesson-v2" ? "lesson4" : "lesson3"}-${contextId}-` : ""}${mode === "notes" ? "batch" : "batch-outline"}`;
   const input = (items: SourceItem[]): NotesRequest => ({
     ...effectiveContext,
     mode,
@@ -72,8 +77,10 @@ export async function groupTextSources(
     items.length <= (context.documentStyle === "lesson-v1" ? 16 : 30) &&
     utf8Bytes(JSON.stringify(input(items))) <=
       (profile === "large"
-        ? context.documentStyle === "lesson-v1"
-          ? 500_000
+        ? context.documentStyle
+          ? context.documentStyle === "lesson-v2"
+            ? 300_000
+            : 500_000
           : 60_000
         : 14_000) &&
     (profile === "large" ||
@@ -111,16 +118,18 @@ export async function planNotes(
   context: Context,
   signal?: AbortSignal,
 ): Promise<NonNullable<ProcessingData["notesPlan"]>> {
-  const legacy = buildTextUnits(segments),
+  const legacy =
+      context.documentStyle === "lesson-v2"
+        ? buildTextUnits(segments, 2000, 1900)
+        : buildTextUnits(segments),
     sources = legacy.flatMap((unit) => unit.sources),
     sourceDigest = digest(sources);
   const profile = data.notesBudgetProfile ?? "groq";
-  const budgetRevision =
-    context.documentStyle === "lesson-v1"
-      ? `lesson-v1-${profile}`
-      : profile === "large"
-        ? "cascade-large-math-v2"
-        : NOTES_BUDGET_REVISION;
+  const budgetRevision = context.documentStyle
+    ? `${context.documentStyle}-${profile}`
+    : profile === "large"
+      ? "cascade-large-math-v2"
+      : NOTES_BUDGET_REVISION;
   if (
     data.notesPlan?.version === "bpe-v1" &&
     data.notesPlan.sourceDigest === sourceDigest

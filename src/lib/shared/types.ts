@@ -93,6 +93,7 @@ export interface LectureSection {
 export type OutputMode = "lesson" | "summary" | "transcript";
 
 export interface LectureDocument {
+  editorialVersion?: "lesson-v2";
   /** Absent on existing documents, which remain summaries. */
   outputMode?: OutputMode;
   version: 1;

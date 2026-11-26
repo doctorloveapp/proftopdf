@@ -28,10 +28,17 @@ import type { PreparationProgress } from "./prepare-audio";
 import { mergeTranscripts } from "@/lib/transcription/merge";
 import { assembleTranscriptDocument } from "@/lib/transcription/document";
 import { enrichLesson, lessonContext } from "@/lib/lesson/assemble";
+import { boundedLessonContext } from "@/lib/lesson/context";
+import {
+  selectLessonStyle,
+  lessonOutlineSources,
+  lessonDraftContent,
+} from "@/lib/lesson/editorial";
 import {
   materializeSections,
   buildOutlineUnits,
   assembleDocument,
+  unitId,
 } from "@/lib/notes/assemble";
 
 export interface ProcessingOptions {
@@ -117,6 +124,7 @@ export async function processLecture(
   current.processing ??= emptyProcessing();
   const data = current.processing,
     log = createAudioLog(current.job.id);
+  if (current.outputMode === "lesson") selectLessonStyle(data);
   data.usageHistoryComplete ??= false;
   // v5 persisted a future retryAt before any local quota-denied operation
   // could start. Provider 429s incremented the attempt instead.
@@ -503,8 +511,11 @@ export async function processLecture(
       subject: current.subject,
       ...(current.outputMode === "lesson"
         ? {
-            documentStyle: "lesson-v1" as const,
-            lessonContext: lessonContext(segments),
+            documentStyle: data.lessonStyle!,
+            lessonContext:
+              data.lessonStyle === "lesson-v2"
+                ? boundedLessonContext(lessonContext(segments))
+                : lessonContext(segments),
           }
         : {}),
       ...(current.manifest.language === "auto"
@@ -532,7 +543,7 @@ export async function processLecture(
         return false;
       const result = splitFailedNotesUnit(
         data.notesPlan!,
-        key.slice("notes-".length),
+        key.slice("notes-".length).replace(/-draft$/, ""),
       );
       if (!result) return false;
       log("notes.split", {
@@ -568,30 +579,30 @@ export async function processLecture(
     ) {
       const destination = mode === "notes" ? data.notes : data.outlines;
       if (destination[unit.id]) return;
-      data.failedUnitId = `${mode}-${unit.id}`;
       fraction = index / length;
       message =
         mode === "notes"
           ? `Creazione appunti: ${index + 1} di ${length}`
           : `Organizzazione capitoli: ${index + 1} di ${length}`;
-      const response = await request(
-        data.failedUnitId,
-        "generating-notes",
-        (attempt) =>
+      const infer = async (requestId: string, editorialDraft?: string) => {
+        data.failedUnitId = `${mode}-${requestId}`;
+        return request(data.failedUnitId, "generating-notes", (attempt) =>
           adapter.notes(
             {
               jobId: current.job.id,
-              unitId: unit.id,
+              unitId: requestId,
               mode,
               attempt,
               title: current.title,
               subject: current.subject,
               ...(current.outputMode === "lesson"
                 ? {
-                    documentStyle: "lesson-v1" as const,
+                    documentStyle: data.lessonStyle!,
                     lessonContext: context.lessonContext?.slice(
                       0,
-                      mode === "outline" || data.notesBudgetProfile === "groq"
+                      (mode === "outline" &&
+                        data.lessonStyle !== "lesson-v2") ||
+                        data.notesBudgetProfile === "groq"
                         ? 700
                         : 120000,
                     ),
@@ -601,10 +612,35 @@ export async function processLecture(
                 ? { languagePolicy: "original" as const }
                 : {}),
               sources: unit.sources,
+              ...(editorialDraft ? { editorialDraft } : {}),
             },
             combined,
           ),
-      );
+        );
+      };
+      let editorialDraft: string | undefined;
+      if (
+        data.lessonStyle === "lesson-v2" &&
+        mode === "notes" &&
+        data.notesBudgetProfile !== "groq"
+      ) {
+        data.lessonDrafts ??= {};
+        if (!data.lessonDrafts[unit.id]) {
+          message = `Stesura della lezione: ${index + 1} di ${length}`;
+          data.lessonDrafts[unit.id] = (await infer(
+            `${unit.id}-draft`,
+          )) as NotesOutput;
+          delete data.failedUnitId;
+          await save("generating-notes");
+          log("notes.draft.saved", {
+            unit: unit.id,
+            sources: unit.sources.length,
+          });
+        }
+        editorialDraft = lessonDraftContent(data.lessonDrafts[unit.id]);
+        message = `Revisione critica della lezione: ${index + 1} di ${length}`;
+      }
+      const response = await infer(unit.id, editorialDraft);
       if (mode === "notes") data.notes[unit.id] = response as NotesOutput;
       else data.outlines[unit.id] = response as OutlineOutput;
       delete data.failedUnitId;
@@ -658,16 +694,79 @@ export async function processLecture(
         throw error;
       }
     }
-    const outlineUnits = await groupTextSources(
-      buildOutlineUnits(materializeSections(units, data.notes)).flatMap(
-        (unit) => unit.sources,
-      ),
+    const outlineSources =
+      data.lessonStyle === "lesson-v2"
+        ? lessonOutlineSources(materializeSections(units, data.notes))
+        : buildOutlineUnits(materializeSections(units, data.notes)).flatMap(
+            (unit) => unit.sources,
+          );
+    let outlineProfile =
+      data.lessonStyle === "lesson-v2"
+        ? (data.notesBudgetProfile ?? "large")
+        : ("groq" as const);
+    let outlineUnits = await groupTextSources(
+      outlineSources,
       context,
       "outline",
       combined,
+      0,
+      outlineProfile,
     );
-    for (const [index, unit] of outlineUnits.entries())
-      await generate(unit, "outline", index, outlineUnits.length);
+    if (data.lessonStyle === "lesson-v2") {
+      const sourceDigest = unitId("outline-input", 0, outlineSources);
+      if (data.lessonOutlinePlan?.sourceDigest === sourceDigest) {
+        outlineUnits = data.lessonOutlinePlan.units;
+        outlineProfile = data.lessonOutlinePlan.profile;
+      } else
+        data.lessonOutlinePlan = {
+          sourceDigest,
+          profile: outlineProfile,
+          units: outlineUnits,
+        };
+      await save("generating-notes");
+    }
+    for (let index = 0; index < outlineUnits.length; index++) {
+      try {
+        await generate(
+          outlineUnits[index],
+          "outline",
+          index,
+          outlineUnits.length,
+        );
+      } catch (error) {
+        if (
+          !(error instanceof ClientApiError) ||
+          error.code !== "NOTES_REBATCH" ||
+          outlineProfile === "groq"
+        )
+          throw error;
+        // Only a pre-inference rebatch may change untouched outline identities.
+        const confirmed = outlineUnits.slice(0, index),
+          pending = outlineUnits.slice(index).flatMap((u) => u.sources);
+        outlineProfile = "groq";
+        outlineUnits = [
+          ...confirmed,
+          ...(await groupTextSources(
+            pending,
+            context,
+            "outline",
+            combined,
+            index,
+            "groq",
+          )),
+        ];
+        if (data.lessonOutlinePlan)
+          data.lessonOutlinePlan = {
+            ...data.lessonOutlinePlan,
+            profile: "groq",
+            units: outlineUnits,
+          };
+        delete data.failedUnitId;
+        delete data.quotaBlockedUnitId;
+        await save("generating-notes");
+        index--;
+      }
+    }
     data.document = assembleDocument({
       jobId: current.job.id,
       title: current.title,

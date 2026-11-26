@@ -17,9 +17,11 @@ export function openAiNotesPayload(input: NotesRequest) {
     max_output_tokens:
       input.mode === "outline"
         ? 6000
-        : input.documentStyle === "lesson-v1"
-          ? Math.min(24000, 10000 + input.sources.length * 350)
-          : Math.min(16000, 6000 + input.sources.length * 200),
+        : input.documentStyle === "lesson-v2"
+          ? Math.min(24000, 12000 + input.sources.length * 350)
+          : input.documentStyle === "lesson-v1"
+            ? Math.min(24000, 10000 + input.sources.length * 350)
+            : Math.min(16000, 6000 + input.sources.length * 200),
     store: false,
   };
 }
@@ -33,7 +35,9 @@ export function openRouterNotesPayload(input: NotesRequest) {
     max_tokens:
       input.mode === "outline"
         ? 2000
-        : Math.min(8000, 2000 + input.sources.length * 140),
+        : input.documentStyle === "lesson-v2"
+          ? Math.min(16000, 4000 + input.sources.length * 350)
+          : Math.min(8000, 2000 + input.sources.length * 140),
     stream: false,
     provider: {
       require_parameters: true,

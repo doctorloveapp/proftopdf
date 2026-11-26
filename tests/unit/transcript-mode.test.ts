@@ -347,5 +347,5 @@ test("The mode picker has accessible exclusive choices and the header shows rele
   assert(html.includes("<fieldset"));
   const header = renderToStaticMarkup(createElement(StudioApp));
   assert(header.indexOf("logo-navbar.webp") < header.indexOf("Ver "));
-  assert(header.includes("3.0.0"));
+  assert(header.includes("3.1.0"));
 });

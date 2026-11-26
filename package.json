@@ -1,6 +1,6 @@
 {
   "name": "proftopdf",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "engines": {
     "node": "22.x"
@@ -36,6 +36,8 @@
     "verify:transcript-pdf": "node --import tsx scripts/verify-transcript-pdf.mts",
     "verify:lesson-pdf": "node --import tsx scripts/verify-lesson-pdf.mts",
     "verify:lesson": "node --conditions=react-server --import tsx scripts/verify-lesson.mts",
+    "export:lesson-prompts": "node --import tsx scripts/export-lesson-prompts.mts",
+    "verify:lesson-cache": "node --conditions=react-server --import tsx scripts/verify-lesson-cache.mts",
     "assets:generate": "node scripts/generate-brand-assets.mjs",
     "test": "node --import tsx --test tests/unit/*.test.ts"
   },

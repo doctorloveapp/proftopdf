@@ -3,6 +3,7 @@ import { timestamp } from "@/lib/transcription/merge";
 import { documentHeading } from "@/lib/pdf/naming";
 import { transcriptBody } from "@/lib/transcription/document";
 import { splitMath } from "@/lib/pdf/math-spans";
+import { lessonPresentation } from "@/lib/lesson/presentation";
 const tableCell = (text: string) => {
   try {
     return splitMath(text)
@@ -24,6 +25,10 @@ const content = (parts: InlineContent[]) =>
 export function documentMarkdown(document: LectureDocument) {
   if (document.outputMode === "transcript")
     return `# ${documentHeading(document)}\n\n# Sbobinatura\n\n## ${document.title}\n\n${transcriptBody(document)}\n`;
+  const presentation =
+    document.outputMode === "lesson"
+      ? lessonPresentation(document)
+      : document.sections;
   const lines = [
     `# ${documentHeading(document)}`,
     document.outputMode === "lesson"
@@ -33,18 +38,16 @@ export function documentMarkdown(document: LectureDocument) {
       ? "> Dispensa parziale: sono presenti segmenti non trascritti."
       : "",
     document.outputMode === "lesson"
-      ? "> Lezione rielaborata dalla sbobinatura. Le correzioni sono interpretazioni proposte; gli approfondimenti sono integrazioni generate e non verifiche su fonti esterne. La sbobinatura originale è disponibile separatamente."
+      ? document.editorialVersion === "lesson-v2"
+        ? "> Lezione rielaborata dalla registrazione. Le integrazioni sono indicate; le note su ricostruzioni e dubbi sono raccolte in fondo."
+        : "> Lezione rielaborata dalla sbobinatura. Le correzioni sono interpretazioni proposte; gli approfondimenti sono integrazioni generate e non verifiche su fonti esterne. La sbobinatura originale è disponibile separatamente."
       : "",
     "## Sommario",
-    ...document.sections
+    ...presentation
       .filter((s) => s.level === 1)
       .map((s, i) => `${i + 1}. ${s.title}`),
   ];
-  const review =
-    document.outputMode === "lesson"
-      ? document.sections.find((s) => s.id === "lesson-review")
-      : undefined;
-  const sections = document.sections.filter((s) => s !== review);
+  const sections = presentation;
   const appendSection = (section: LectureDocument["sections"][number]) => {
     lines.push(
       `${"#".repeat(Math.min(3, section.level + 1))} ${section.title}`,
@@ -58,7 +61,7 @@ export function documentMarkdown(document: LectureDocument) {
         );
       } else if (block.type === "addition")
         lines.push(
-          `> Approfondimento (integrazione): **${block.title}**. ${block.text}`,
+          `> Integrazione: **${block.title.replace(/^(?:(?:approfondimento|integrazione)(?:\s*\([^)]*\))?\s*[:–-]?\s*)+/i, "")}**. ${block.text}`,
         );
       else if (block.type === "list")
         lines.push(
@@ -80,12 +83,12 @@ export function documentMarkdown(document: LectureDocument) {
     }
   };
   for (const section of sections) appendSection(section);
-  if (document.glossary.length) {
+  if (document.outputMode !== "lesson" && document.glossary.length) {
     lines.push("## Glossario");
     for (const term of document.glossary)
       lines.push(`**${term.term}:** ${term.definition}`);
   }
-  if (document.gaps.length) {
+  if (document.outputMode !== "lesson" && document.gaps.length) {
     lines.push("## Passaggi da verificare");
     lines.push(
       ...document.gaps.map(
@@ -94,7 +97,6 @@ export function documentMarkdown(document: LectureDocument) {
       ),
     );
   }
-  if (review) appendSection(review);
   return lines.filter(Boolean).join("\n\n") + "\n";
 }
 export interface MarkdownBlock {

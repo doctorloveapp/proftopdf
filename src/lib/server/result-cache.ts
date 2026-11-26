@@ -22,7 +22,7 @@ function cacheKey(
   return `proftopdf:v1:cache:${kind}:${owner}:${operationId}`;
 }
 // Internal only; owner and fingerprint are derived by the authenticated server.
-// Bounded to 500 * 48 KB (< 24 MB payload), below the planned 32 MB cache budget.
+// 500 results globally: <=56 MB payload at the v2 ceiling; default remains 48 KB.
 export async function cacheResult(
   kind: "stt" | "notes",
   operationId: string,
@@ -30,10 +30,15 @@ export async function cacheResult(
   fingerprint: string,
   value: unknown,
   jobId?: string,
+  contract?: "lesson-v2",
 ) {
   const key = cacheKey(kind, operationId, owner, fingerprint);
   const payload = JSON.stringify({ owner, fingerprint, value });
-  if (Buffer.byteLength(payload, "utf8") > 48_000) return false;
+  if (
+    Buffer.byteLength(payload, "utf8") >
+    (contract === "lesson-v2" && kind === "notes" ? 112_000 : 48_000)
+  )
+    return false;
   const cacheKeys = ["proftopdf:v1:cache:index", key];
   if (jobId) {
     if (!/^[a-f0-9-]{36}$/.test(jobId))

@@ -6,6 +6,8 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PDFDocument } from "pdf-lib";
 import { documentMarkdown } from "../src/lib/notes/markdown";
+import { studentAppendix } from "../src/lib/lesson/appendix";
+import type { NotesOutput } from "../src/lib/shared/processing";
 import {
   assembleTranscriptDocument,
   transcriptBody,
@@ -15,12 +17,31 @@ import type {
   TranscriptSegment,
 } from "../src/lib/shared/types";
 
+const outputDir = process.argv.includes("--editorial")
+  ? "tmp/pdfs/editorial-v2"
+  : "tmp/pdfs/v3";
 const input = JSON.parse(
-  await readFile("tmp/pdfs/v3/lesson-real.json", "utf8"),
+  await readFile(`${outputDir}/lesson-real.json`, "utf8"),
 ) as {
   document: LectureDocument;
   segments: TranscriptSegment[];
+  notes: Record<string, NotesOutput>;
 };
+if (input.document.editorialVersion === "lesson-v2") {
+  input.document.sections = input.document.sections.filter(
+    (s) => s.id !== "lesson-corrections",
+  );
+  const appendix = studentAppendix(
+    input.document,
+    Object.values(input.notes),
+    input.segments,
+  );
+  if (appendix) input.document.sections.push(appendix);
+  await writeFile(
+    `${outputDir}/rendered-document.json`,
+    JSON.stringify(input.document, null, 2),
+  );
+}
 const raw = assembleTranscriptDocument({
   jobId: input.document.jobId,
   title: input.document.title,
@@ -63,7 +84,7 @@ Object.assign(globalThis, {
   },
 });
 try {
-  await mkdir("tmp/pdfs/v3", { recursive: true });
+  await mkdir(outputDir, { recursive: true });
   await import(pathToFileURL(resolve("public/pdf/pdf.worker.js")).href);
   for (const [name, document, markdown] of [
     ["Lezione-Egitto-3.0.0", input.document, documentMarkdown(input.document)],
@@ -83,8 +104,11 @@ try {
     assert(rendered.ok, rendered.message);
     const pdf = await PDFDocument.load(rendered.buffer);
     assert(pdf.getPageCount() > 1);
-    await writeFile(`tmp/pdfs/v3/${name}.pdf`, new Uint8Array(rendered.buffer));
-    await writeFile(`tmp/pdfs/v3/${name}.md`, markdown);
+    await writeFile(
+      `${outputDir}/${name}.pdf`,
+      new Uint8Array(rendered.buffer),
+    );
+    await writeFile(`${outputDir}/${name}.md`, markdown);
     console.log(
       JSON.stringify({
         actualWorkerBundle: true,
@@ -95,7 +119,7 @@ try {
     );
   }
   await writeFile(
-    "tmp/pdfs/v3/worker-diagnostics.json",
+    `${outputDir}/worker-diagnostics.json`,
     JSON.stringify(diagnostics, null, 2),
   );
 } finally {

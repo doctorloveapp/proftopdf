@@ -35,13 +35,25 @@ import { reserveTextTokens } from "../src/lib/notes/token-budget";
 import type { TranscriptSegment } from "../src/lib/shared/types";
 import { createHash } from "node:crypto";
 import { LESSON_PROMPT } from "../src/lib/lesson/prompt";
+import {
+  LESSON_V2_PROMPT,
+  LESSON_REVIEW_V2_PROMPT,
+} from "../src/lib/lesson/prompt-v2";
+import {
+  lessonOutlineSources,
+  lessonDraftContent,
+} from "../src/lib/lesson/editorial";
 process.loadEnvFile();
+const editorial = process.argv.includes("--editorial");
+const outputDir = editorial ? "tmp/pdfs/editorial-v2" : "tmp/pdfs/v3";
+await mkdir(outputDir, { recursive: true });
 const raw = await readFile("tmp/pdfs/v3/original.txt", "utf8");
 const text = raw
   .split(/\r?\n/)
   .filter(
     (line) =>
-      !line.startsWith("ProfToPdf |") && !/^\s*\d+\s*\/\s*\d+\s*$/.test(line),
+      !line.trimStart().startsWith("ProfToPdf |") &&
+      !/^\s*\d+\s*\/\s*\d+\s*$/.test(line),
   )
   .join("\n")
   .replaceAll("\f", " ");
@@ -70,7 +82,7 @@ const context = {
   title: "L’Antico Egitto",
   subject: "Storia",
   languagePolicy: "original" as const,
-  documentStyle: "lesson-v1" as const,
+  documentStyle: editorial ? ("lesson-v2" as const) : ("lesson-v1" as const),
   lessonContext: lessonContext(segments),
 };
 const data = emptyProcessing();
@@ -80,17 +92,29 @@ const probeKey = createHash("sha256")
   .update(
     JSON.stringify({
       segments,
-      prompt: LESSON_PROMPT,
+      prompt: editorial
+        ? LESSON_V2_PROMPT + LESSON_REVIEW_V2_PROMPT
+        : LESSON_PROMPT,
       context: context.lessonContext,
     }),
   )
   .digest("hex");
 let retained: Record<string, NotesOutput> = {};
+let drafts: Record<string, NotesOutput> = {},
+  reusedDrafts = 0;
+const reviewKey = createHash("sha256")
+  .update(LESSON_REVIEW_V2_PROMPT)
+  .digest("hex");
 try {
   const prior = JSON.parse(
-    await readFile("tmp/pdfs/v3/lesson-probe-progress.json", "utf8"),
+    await readFile(`${outputDir}/lesson-probe-progress.json`, "utf8"),
   );
-  if (prior.key === probeKey) retained = prior.notes;
+  if (prior.key === probeKey) {
+    if (editorial) {
+      drafts = prior.drafts ?? prior.notes;
+      if (prior.reviewKey === reviewKey) retained = prior.notes;
+    } else retained = prior.notes;
+  }
 } catch {}
 const maximumReservedUsd = plan.units.reduce((sum, unit) => {
   const input: NotesRequest = {
@@ -125,6 +149,7 @@ let cookie = "",
   stage = "login",
   calls = 0,
   actualUsd = 0;
+let reservedCeilingUsd = 0;
 const started = performance.now();
 function request(
   path: string,
@@ -154,15 +179,60 @@ async function read(response: Response) {
 }
 async function generate(input: NotesRequest) {
   const value = notesRequestSchema.parse(input);
-  calls++;
-  const result = await read(
-    await infer(
-      request("/api/notes", "POST", JSON.stringify(value), {
-        "Content-Type": "application/json",
-        "x-notes-routing-version": LLM_ROUTING_REVISION,
-      }),
-    ),
+  const payload = openAiNotesPayload(input),
+    common = buildNotesRequest(input, "native");
+  const budget = reserveTextTokens(
+    common.messages,
+    common.response_format,
+    payload.max_output_tokens,
   );
+  reservedCeilingUsd +=
+    lunaCostMicros(
+      Math.ceil(budget.inputTokens * 1.2) + 512,
+      payload.max_output_tokens,
+    ) / 1e6;
+  assert(
+    reservedCeilingUsd <= 0.12,
+    "Total notes plus outline probe reservation exceeds $0.12",
+  );
+  calls++;
+  let result;
+  try {
+    result = await read(
+      await infer(
+        request("/api/notes", "POST", JSON.stringify(value), {
+          "Content-Type": "application/json",
+          "x-notes-routing-version": LLM_ROUTING_REVISION,
+        }),
+      ),
+    );
+  } catch (error) {
+    const known = error as {
+      code?: string;
+      diagnostics?: { usage?: { costMicroUsd?: number } };
+    };
+    actualUsd += (known.diagnostics?.usage?.costMicroUsd ?? 0) / 1e6;
+    if (
+      [
+        "NOTES_INVALID",
+        "NOTES_CONTENT",
+        "NOTES_COVERAGE",
+        "NOTES_JSON",
+      ].includes(known.code ?? "") &&
+      input.attempt < 2
+    ) {
+      console.log(
+        JSON.stringify({
+          stage: "repair",
+          code: known.code,
+          attempt: input.attempt + 1,
+          diagnostics: known.diagnostics,
+        }),
+      );
+      return generate({ ...input, attempt: input.attempt + 1 });
+    }
+    throw error;
+  }
   assert(
     !result.state,
     "Probe primary was rerouted; not a valid Luna comparison",
@@ -201,6 +271,24 @@ try {
     const sourceKey = createHash("sha256")
       .update(JSON.stringify(unit.sources))
       .digest("hex");
+    let editorialDraft: string | undefined;
+    if (editorial && !retained[sourceKey]) {
+      if (drafts[sourceKey]) reusedDrafts++;
+      else
+        drafts[sourceKey] = (await generate({
+          ...context,
+          mode: "notes",
+          unitId: `${unit.id}-draft`,
+          sources: unit.sources,
+          attempt: 0,
+        })) as NotesOutput;
+      await writeFile(
+        `${outputDir}/lesson-probe-progress.json`,
+        JSON.stringify({ key: probeKey, reviewKey, drafts, notes: retained }),
+      );
+      editorialDraft = lessonDraftContent(drafts[sourceKey]);
+      stage = `review-${index + 1}`;
+    }
     data.notes[unit.id] =
       retained[sourceKey] ??
       ((await generate({
@@ -209,19 +297,25 @@ try {
         unitId: unit.id,
         sources: unit.sources,
         attempt: 0,
+        ...(editorialDraft ? { editorialDraft } : {}),
       })) as NotesOutput);
     retained[sourceKey] = data.notes[unit.id];
     await writeFile(
-      "tmp/pdfs/v3/lesson-probe-progress.json",
-      JSON.stringify({ key: probeKey, notes: retained }),
+      `${outputDir}/lesson-probe-progress.json`,
+      JSON.stringify({ key: probeKey, reviewKey, drafts, notes: retained }),
     );
   }
   const outlines = await groupTextSources(
-    buildOutlineUnits(materializeSections(plan.units, data.notes)).flatMap(
-      (u) => u.sources,
-    ),
+    editorial
+      ? lessonOutlineSources(materializeSections(plan.units, data.notes))
+      : buildOutlineUnits(materializeSections(plan.units, data.notes)).flatMap(
+          (u) => u.sources,
+        ),
     context,
     "outline",
+    undefined,
+    0,
+    editorial ? "large" : "groq",
   );
   for (const unit of outlines) {
     stage = "outline";
@@ -246,10 +340,13 @@ try {
     data.notes,
     segments,
   );
-  await mkdir("tmp/pdfs/v3", { recursive: true });
   await writeFile(
-    "tmp/pdfs/v3/lesson-real.json",
-    JSON.stringify({ document, segments, notes: data.notes, context }, null, 2),
+    `${outputDir}/lesson-real.json`,
+    JSON.stringify(
+      { document, segments, notes: data.notes, drafts, context },
+      null,
+      2,
+    ),
   );
   const report = {
     ok: true,
@@ -258,6 +355,13 @@ try {
     calls,
     seconds: Math.round((performance.now() - started) / 1000),
     actualUsd,
+    reusedDrafts,
+    artifactCostUsd: [
+      ...Object.values(data.notes),
+      ...Object.values(data.outlines),
+      ...(editorial ? Object.values(drafts) : []),
+    ].reduce((sum, value) => sum + (value.usage?.costMicroUsd ?? 0) / 1e6, 0),
+    reservedCeilingUsd,
     maximumReservedUsd,
     sourceSegments: segments.length,
     sourceCount: plan.units.flatMap((u) => u.sources).length,
@@ -278,7 +382,7 @@ try {
     ),
   };
   await writeFile(
-    "tmp/pdfs/v3/lesson-probe-report.json",
+    `${outputDir}/lesson-probe-report.json`,
     JSON.stringify(report, null, 2),
   );
   console.log(JSON.stringify(report));

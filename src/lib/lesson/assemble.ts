@@ -2,6 +2,7 @@ import type { LectureDocument, TranscriptSegment } from "@/lib/shared/types";
 import type { NotesOutput } from "@/lib/shared/processing";
 import { inline, type TextUnit } from "@/lib/notes/assemble";
 import { timestamp } from "@/lib/transcription/merge";
+import { enrichEditorialLesson } from "./editorial";
 
 /** Give Luna the complete lecture context when it fits. Very long recordings
  * use distributed excerpts instead of silently losing the end of the lecture.
@@ -26,6 +27,11 @@ export function enrichLesson(
   notes: Record<string, NotesOutput>,
   segments: TranscriptSegment[],
 ) {
+  if (
+    units.length &&
+    units.every((u) => notes[u.id]?.lesson?.editorialVersion === "lesson-v2")
+  )
+    return enrichEditorialLesson(document, units, notes, segments);
   document.outputMode = "lesson";
   const questions: string[] = [],
     seenQuestions = new Set<string>();

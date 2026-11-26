@@ -54,6 +54,7 @@ function splitText(text: string, maxBytes: number) {
 export function buildTextUnits(
   segments: TranscriptSegment[],
   budget = NOTES_SOURCE_BYTES,
+  sourceMaxBytes = 600,
 ): TextUnit[] {
   const units: TextUnit[] = [];
   let sources: SourceItem[] = [],
@@ -72,7 +73,7 @@ export function buildTextUnits(
       continue;
     for (const [part, text] of splitText(
       segment.text,
-      Math.min(600, budget),
+      Math.min(sourceMaxBytes, budget),
     ).entries()) {
       const source = {
         id: `${segment.id}p${part}`,

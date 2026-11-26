@@ -32,6 +32,7 @@ import { useScreenWakeLock, wakeLockMessage } from "@/hooks/useScreenWakeLock";
 import { audioRepairFrom } from "@/lib/audio/recovery";
 import TranscriptDownload from "./TranscriptDownload";
 import LessonPreview from "./LessonPreview";
+import { normalizeLessonDraft } from "@/lib/lesson/presentation";
 
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob),
@@ -74,12 +75,13 @@ export default function ProcessingPanel({
   const [transcriptPdfBusy, setTranscriptPdfBusy] = useState(false);
   const markdown = useMemo(
     () =>
-      data?.markdownDraft ??
-      (lecture
-        ? verbatim
-          ? transcriptBody(lecture)
-          : documentMarkdown(lecture)
-        : ""),
+      lecture
+        ? normalizeLessonDraft(
+            data?.markdownDraft ??
+              (verbatim ? transcriptBody(lecture) : documentMarkdown(lecture)),
+            lecture,
+          )
+        : "",
     [data?.markdownDraft, lecture, verbatim],
   );
   const [draft, setDraft] = useState(markdown);

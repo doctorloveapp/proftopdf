@@ -1,5 +1,5 @@
 import {
-  NOTES_RESULT_BYTES,
+  notesResultLimit,
   utf8Bytes,
   type NotesRequest,
 } from "@/lib/shared/processing";
@@ -33,7 +33,7 @@ export function acceptNotesCompletion(
         ],
       },
     );
-  if (utf8Bytes(content) > NOTES_RESULT_BYTES)
+  if (utf8Bytes(content) > notesResultLimit(input))
     outputError(
       "NOTES_SIZE",
       "Risposta appunti troppo grande per il recupero sicuro.",
@@ -57,7 +57,8 @@ export function acceptNotesCompletion(
       },
     );
   }
-  if (input.documentStyle === "lesson-v1" && input.mode === "notes") return acceptLessonOutput(input, raw);
+  if (input.documentStyle && input.mode === "notes")
+    return acceptLessonOutput(input, raw);
   const mapped =
     input.mode === "notes" &&
     raw &&

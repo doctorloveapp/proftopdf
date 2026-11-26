@@ -9,7 +9,7 @@ import {
   type TimingSummary,
 } from "./timing";
 
-export const AUDIO_REVISION = "release-3.0.0-2026-11-26";
+export const AUDIO_REVISION = "release-3.1.0-editorial-v2-2026-11-27";
 const KEY = "proftopdf:audio-diagnostics:v1";
 const MAX_REPORTS = 5,
   MAX_EVENTS = 200;

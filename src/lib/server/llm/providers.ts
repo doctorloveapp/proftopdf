@@ -84,7 +84,10 @@ export async function callProvider(
       timeout: 75000,
       maxRetries: 0,
     });
-    const r = await openai.responses.create(openAiNotesPayload(input));
+    const r = await openai.responses.create(
+      openAiNotesPayload(input),
+      input.documentStyle === "lesson-v2" ? { timeout: 100000 } : undefined,
+    );
     const usage = r.usage;
     if (!usage)
       throw new RouteError(

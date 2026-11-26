@@ -109,6 +109,7 @@ export async function routeNotes(input: NotesRequest, owner: string) {
           fingerprint,
           { ok: true, data },
           input.jobId,
+          input.documentStyle === "lesson-v2" ? "lesson-v2" : undefined,
         );
       },
       execute: async (provider, round) => {
@@ -210,6 +211,7 @@ export async function routeNotes(input: NotesRequest, owner: string) {
                   legFingerprint,
                   value,
                   input.jobId,
+                  input.documentStyle === "lesson-v2" ? "lesson-v2" : undefined,
                 ),
               settle: async (tokens) => {
                 if (

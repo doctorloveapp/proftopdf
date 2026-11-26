@@ -12,6 +12,7 @@ import { documentHeading } from "./naming";
 import type { PdfDiagnostic } from "./diagnostics";
 import { MathRegistry } from "./math-spans";
 import type { MathGraphic } from "./math-engine";
+import { normalizeLessonDraft } from "@/lib/lesson/presentation";
 const WIDTH = 595.28,
   HEIGHT = 841.89,
   MARGIN = 48,
@@ -65,9 +66,11 @@ export async function renderLecturePdf(
   const heading = protect(documentHeading(document));
   const protectedTitle = protect(document.title);
   const protectedSubject = protect(document.subject);
-  const rawMarkup =
+  const rawMarkup = normalizeLessonDraft(
     markdown ??
-    (verbatim ? transcriptBody(document) : documentMarkdown(document));
+      (verbatim ? transcriptBody(document) : documentMarkdown(document)),
+    document,
+  );
   // Display TeX inside a table cell must not insert blank lines into its row.
   // Outside tables the existing display-equation layout remains unchanged.
   const protectLessonMarkup = (text: string) => {
@@ -302,7 +305,7 @@ export async function renderLecturePdf(
           start: { x: MARGIN + 1, y: quoteTop },
           end: { x: MARGIN + 1, y: quoteBottom },
           thickness: 2,
-          color: rgb(0.73, 0.55, 0.24),
+          color,
         });
       quoteTop = undefined;
     };
@@ -666,7 +669,39 @@ export async function renderLecturePdf(
     return cursor >= BOTTOM + 2 * 10 * 1.45;
   }
   let headingsMoved = 0;
+  const appendixTitle =
+    document.editorialVersion === "lesson-v2"
+      ? document.sections.find((s) => s.id === "lesson-corrections")?.title
+      : undefined;
+  function appendixFits(index: number, start: number) {
+    let cursor = start;
+    for (let next = index; next < layouts.length; next++) {
+      const layout = layouts[next];
+      if (layout.table) return false;
+      cursor -= layout.before;
+      for (const line of layout.lines) {
+        const m = metrics(line, layout.size);
+        if (cursor - m.extra - m.descent < BOTTOM) return false;
+        cursor -= m.extra + m.advance;
+      }
+      cursor -= 8;
+    }
+    return true;
+  }
   for (const [index, block] of blocks.entries()) {
+    // A short final appendix reads better together than as a two-note tail.
+    // Longer appendices retain normal pagination; nothing is truncated.
+    if (
+      appendixTitle &&
+      block.kind === "heading" &&
+      block.text === appendixTitle &&
+      y < TOP &&
+      appendixFits(index, TOP) &&
+      !appendixFits(index, y)
+    ) {
+      newPage();
+      headingsMoved++;
+    }
     if (
       !document.complete &&
       block.text === "Dispensa parziale: sono presenti segmenti non trascritti."
@@ -690,7 +725,7 @@ export async function renderLecturePdf(
         size,
         MARGIN + indent,
         block.kind === "quote"
-          ? block.text.startsWith("Approfondimento (integrazione)")
+          ? /^(Approfondimento \(integrazione\)|Integrazione:)/.test(block.text)
             ? teal
             : amber
           : ink,

@@ -398,6 +398,8 @@ test("A failed lesson keeps its transcript downloadable; resume reuses STT and s
       new AbortController().signal,
       () => {},
     );
+    ready.processing = { ...emptyProcessing(), lessonStyle: "lesson-v1" };
+    await saveJob(ready);
     assert.equal(
       importCheckpoint(exportCheckpoint(ready)).outputMode,
       "lesson",

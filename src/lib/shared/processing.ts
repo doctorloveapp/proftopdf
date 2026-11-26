@@ -6,6 +6,11 @@ export const NOTES_SOURCE_BYTES = 1200;
 export const NOTES_MAX_OUTPUT = 2400;
 export const MAX_ATTEMPTS = 3;
 export const NOTES_RESULT_BYTES = 44_000;
+export const LESSON_RESULT_BYTES = 96_000;
+export const notesResultLimit = (input: { documentStyle?: string }) =>
+  input.documentStyle === "lesson-v2"
+    ? LESSON_RESULT_BYTES
+    : NOTES_RESULT_BYTES;
 export const NOTES_BUDGET_REVISION = "source-map-math-v2";
 export const STT_UNCERTAINTY_NOTICE =
   "Questo passaggio della trascrizione è segnalato come incerto: confrontalo con la registrazione originale prima di studiarlo.";
@@ -40,8 +45,9 @@ export const notesRequestSchema = z
     title: z.string().min(1).max(200),
     subject: z.string().max(200),
     languagePolicy: z.literal("original").optional(),
-    documentStyle: z.literal("lesson-v1").optional(),
+    documentStyle: z.enum(["lesson-v1", "lesson-v2"]).optional(),
     lessonContext: z.string().max(120000).optional(),
+    editorialDraft: z.string().min(1).max(LESSON_RESULT_BYTES).optional(),
     sources: z.array(sourceItemSchema).min(1).max(30),
   })
   .strict();
@@ -82,11 +88,32 @@ export const notesOutputSchema = z
 export type NotesOutput = z.infer<typeof notesOutputSchema> & {
   usage?: NotesUsage;
   lesson?: {
+    editorialVersion?: "lesson-v2";
+    sectionTopics?: string[];
+    reviewNotes?: { topic: string; text: string; sourceIds: string[] }[];
+    audit?: {
+      unreferencedGlossary?: {
+        term: string;
+        definition: string;
+        sourceIds: string[];
+      }[];
+      sourceInventory: Record<
+        string,
+        { recoverable: string[]; unresolved: string[] }
+      >;
+      conceptChecks: {
+        topic: string;
+        distinction: string;
+        conclusion: string;
+        status: "source" | "reconstruction" | "integration" | "uncertain";
+      }[];
+    };
     tables: {
       sectionIndex: number;
       title: string;
       columns: string[];
       rows: string[][];
+      provenance?: "source" | "integration";
     }[];
     additions: { sectionIndex: number; title: string; text: string }[];
     corrections: {
@@ -96,6 +123,8 @@ export type NotesOutput = z.infer<typeof notesOutputSchema> & {
       reason: string;
       confidence: "high" | "low";
       quoteVerified?: boolean;
+      importance?: "substantive" | "routine";
+      note?: string;
     }[];
     questions: { question: string; sourceIds: string[] }[];
   };
@@ -142,6 +171,13 @@ export interface ChunkTranscript {
   };
 }
 export interface ProcessingData {
+  lessonStyle?: "lesson-v1" | "lesson-v2";
+  lessonDrafts?: Record<string, NotesOutput>;
+  lessonOutlinePlan?: {
+    sourceDigest: string;
+    profile: "large" | "groq";
+    units: { id: string; sources: SourceItem[] }[];
+  };
   revision: string;
   transcripts: Record<string, ChunkTranscript>;
   attempts: Record<string, number>;

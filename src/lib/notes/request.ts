@@ -1,7 +1,7 @@
 import {
   notesOutputSchema,
   outlineOutputSchema,
-  NOTES_RESULT_BYTES,
+  notesResultLimit,
   STT_UNCERTAINTY_NOTICE,
   utf8Bytes,
   type NotesRequest,
@@ -17,7 +17,7 @@ export function validateNotesOutput(
   input: NotesRequest,
   raw: unknown,
 ): NotesOutput | OutlineOutput {
-  if (utf8Bytes(JSON.stringify(raw) ?? "") > NOTES_RESULT_BYTES)
+  if (utf8Bytes(JSON.stringify(raw) ?? "") > notesResultLimit(input))
     outputError(
       "NOTES_SIZE",
       "Risposta appunti troppo grande per il recupero sicuro.",
@@ -53,10 +53,18 @@ export function validateNotesOutput(
         contentError(`chapters.${index}`);
     }
     const ids = data.chapters.flatMap((c) => c.sectionIds);
-    if (JSON.stringify(ids) !== JSON.stringify(allowed))
+    const validCoverage =
+      input.documentStyle === "lesson-v2"
+        ? ids.length === allowed.length &&
+          new Set(ids).size === allowed.length &&
+          ids.every((id) => allowedSet.has(id))
+        : JSON.stringify(ids) === JSON.stringify(allowed);
+    if (!validCoverage)
       outputError(
         "NOTES_COVERAGE",
-        "L’indice non conserva tutte le sezioni nell’ordine originale.",
+        input.documentStyle === "lesson-v2"
+          ? "L’indice deve contenere ogni sezione esattamente una volta."
+          : "L’indice non conserva tutte le sezioni nell’ordine originale.",
         {
           stage: "coverage",
           issueCount: 1,
@@ -190,7 +198,7 @@ export function validateNotesOutput(
       text: STT_UNCERTAINTY_NOTICE,
       sourceIds: unwarned,
     });
-  if (utf8Bytes(JSON.stringify(data)) > NOTES_RESULT_BYTES)
+  if (utf8Bytes(JSON.stringify(data)) > notesResultLimit(input))
     outputError(
       "NOTES_SIZE",
       "Gli appunti normalizzati superano il limite di recupero sicuro.",
