@@ -22,6 +22,100 @@ const bytes = Promise.all(
     (name) => readFile(`public/fonts/${name}`),
   ),
 );
+test("Lesson tables keep headings with the first row, repeat headers and preserve oversized multi-page cells", async () => {
+  const [regular, bold] = await bytes;
+  const doc = document("unused");
+  doc.outputMode = "lesson";
+  doc.sections[0].title = "LongTableHeading";
+  doc.sections[0].blocks = [
+    {
+      type: "table",
+      title: "TableCaption",
+      columns: ["OriginalHeader", "ProposedHeader", "ReasonHeader"],
+      rows: [
+        ["CellStart", "ProposedTerm", "spiegazione ".repeat(700) + "LONG_END"],
+        ["SecondRow", "SecondTerm", "ReasonEnd"],
+      ],
+      sourceSegmentIds: ["s0"],
+    },
+  ];
+  const result = await renderLecturePdf(doc, undefined, { regular, bold });
+  const pdf = await PDFDocument.load(result);
+  pdf.registerFontkit(fontkit);
+  const plain = await pdf.embedFont(regular, { subset: false }),
+    strong = await pdf.embedFont(bold, { subset: false });
+  const streams = pdf.getPages().map((page) => {
+    const contents = page.node.Contents();
+    const values =
+      contents instanceof PDFArray
+        ? contents.asArray()
+        : contents
+          ? [contents]
+          : [];
+    return values
+      .map((value) => {
+        const stream = pdf.context.lookup(value);
+        assert(stream instanceof PDFRawStream);
+        return Buffer.from(decodePDFRawStream(stream).decode()).toString(
+          "latin1",
+        );
+      })
+      .join("\n");
+  });
+  const locate = (value: string, heading = false) =>
+    streams.findIndex((s) =>
+      s.includes((heading ? strong : plain).encodeText(value).toString()),
+    );
+  assert(pdf.getPageCount() >= 3);
+  assert.equal(locate("TableCaption", true), locate("CellStart"));
+  assert(locate("LONG_END") > locate("CellStart"));
+  assert(locate("SecondRow") >= locate("LONG_END"));
+  assert(locate("ReasonEnd") >= 0);
+  for (let i = locate("CellStart"); i <= locate("ReasonEnd"); i++)
+    assert(
+      streams[i].includes(strong.encodeText("OriginalHeader").toString()),
+      `Missing repeated header on page ${i + 1}`,
+    );
+});
+test("Lesson table cells retain inline and display mathematics without splitting rows or losing the last cell", async () => {
+  const [regular, bold] = await bytes;
+  const doc = document("unused");
+  doc.outputMode = "lesson";
+  const events: unknown[] = [];
+  const edited = String.raw`# Fisica
+
+| Formula | Significato |
+| --- | --- |
+| \[F=\frac{m_1 m_2}{r^2}\] | Forza |
+| Modulo \(|x|\), norma \(\|x\|\) | CellEnd |
+
+\[
+E=mc^2
+\]
+`;
+  const rendered = await renderLecturePdf(doc, edited, {
+    regular,
+    bold,
+    onDiagnostic: (event, details) => events.push({ event, ...details }),
+  });
+  assert.equal((await PDFDocument.load(rendered)).getPageCount(), 1);
+  assert(JSON.stringify(events).includes('"uniqueExpressions":4'));
+  const pdf = await PDFDocument.load(rendered);
+  pdf.registerFontkit(fontkit);
+  const font = await pdf.embedFont(regular, { subset: false });
+  const page = pdf.getPage(0),
+    content = page.node.Contents();
+  const streams = content instanceof PDFArray ? content.asArray() : [content!];
+  assert(
+    streams.some((ref) => {
+      const stream = pdf.context.lookup(ref);
+      assert(stream instanceof PDFRawStream);
+      return Buffer.from(decodePDFRawStream(stream).decode())
+        .toString("latin1")
+        .includes(font.encodeText("CellEnd").toString());
+    }),
+  );
+});
 test("Transcript PDF keeps literal Markdown, links, repetitions and unfinished TeX; plain edits replace the body only", async () => {
   const [regular, bold] = await bytes;
   const original = String.raw`Ehm, allora, allora. **parola** [sito](https://example.invalid) \(testo non chiuso`;

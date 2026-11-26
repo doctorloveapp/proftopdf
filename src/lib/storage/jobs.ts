@@ -32,6 +32,7 @@ export interface LocalJob {
   preparedChunkIds: string[];
   processing?: ProcessingData;
   pdfExport?: PdfExport;
+  transcriptPdfExport?: PdfExport;
   pdfGenerationTracked?: true;
 }
 interface CachedChunk {
@@ -92,7 +93,7 @@ export async function saveJobWithLease(local: LocalJob, token: string) {
 }
 /** Save the choice against the latest stored job, never a stale UI copy. */
 export async function saveOutputMode(jobId: string, mode: OutputMode) {
-  if (mode !== "summary" && mode !== "transcript")
+  if (mode !== "lesson" && mode !== "summary" && mode !== "transcript")
     throw new Error("Formato non valido.");
   const { local, token } = await acquireStoredJob(jobId);
   try {
@@ -116,6 +117,7 @@ export async function savePdfExport(
   jobId: string,
   receipt: PdfExport,
   token: string,
+  target: "main" | "transcript" = "main",
 ) {
   const tx = (await db()).transaction(["jobs", "leases"], "readwrite");
   const local = await tx.objectStore("jobs").get(jobId);
@@ -125,7 +127,10 @@ export async function savePdfExport(
     !lease ||
     lease.token !== token ||
     lease.expiresAt <= Date.now() ||
-    local.processing?.document?.updatedAt !== receipt.documentUpdatedAt
+    (target === "transcript"
+      ? local.processing?.transcriptDocument
+      : local.processing?.document
+    )?.updatedAt !== receipt.documentUpdatedAt
   ) {
     tx.abort();
     await tx.done.catch(() => {});
@@ -133,7 +138,8 @@ export async function savePdfExport(
       "La lezione è stata eliminata o modificata in un’altra scheda. Riaprila per creare il PDF aggiornato.",
     );
   }
-  local.pdfExport = receipt;
+  if (target === "transcript") local.transcriptPdfExport = receipt;
+  else local.pdfExport = receipt;
   local.pdfGenerationTracked = true;
   await tx.objectStore("jobs").put(local);
   await tx.done;

@@ -3,7 +3,7 @@ import type { NotesRequest } from "@/lib/shared/processing";
 export const OPENAI_NOTES_MODEL = "gpt-6-luna";
 export const OPENROUTER_NOTES_MODEL = "dots-studio/dots-3-note-preview:free";
 export function openAiNotesPayload(input: NotesRequest) {
-  const common = buildNotesRequest(input);
+  const common = buildNotesRequest(input, "native");
   return {
     model: OPENAI_NOTES_MODEL,
     reasoning: { mode: "standard" as const, effort: "medium" as const },
@@ -17,7 +17,9 @@ export function openAiNotesPayload(input: NotesRequest) {
     max_output_tokens:
       input.mode === "outline"
         ? 6000
-        : Math.min(16000, 6000 + input.sources.length * 200),
+        : input.documentStyle === "lesson-v1"
+          ? Math.min(24000, 10000 + input.sources.length * 350)
+          : Math.min(16000, 6000 + input.sources.length * 200),
     store: false,
   };
 }

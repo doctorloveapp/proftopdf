@@ -133,6 +133,13 @@ a:focus-visible {
   font: inherit;
   line-height: 1.8;
 }
+.transcript-download { border: 1px solid var(--line); border-radius: 14px; padding: 22px; margin-top: 28px; background: #f4f9fb; }
+.lesson-table-scroll { overflow-x: auto; margin: 18px 0; }
+.lesson-table { border-collapse: collapse; width: 100%; font-size: 0.86rem; }
+.lesson-table th, .lesson-table td { border: 1px solid var(--line); padding: 10px; vertical-align: top; text-align: left; min-width: 110px; }
+.lesson-table th { background: #e6f0f5; }
+.lesson-table tbody tr:nth-child(even) { background: #f6f9fb; }
+.lesson-table p { margin: 0; }
 @media (max-width: 540px) {
   .output-mode-options {
     grid-template-columns: 1fr;

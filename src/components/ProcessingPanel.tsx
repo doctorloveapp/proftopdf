@@ -30,6 +30,8 @@ import { documentFileStem } from "@/lib/pdf/naming";
 import { scrollToControl } from "@/lib/client/scroll";
 import { useScreenWakeLock, wakeLockMessage } from "@/hooks/useScreenWakeLock";
 import { audioRepairFrom } from "@/lib/audio/recovery";
+import TranscriptDownload from "./TranscriptDownload";
+import LessonPreview from "./LessonPreview";
 
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob),
@@ -68,6 +70,8 @@ export default function ProcessingPanel({
   const data = local.processing,
     lecture = data?.document;
   const verbatim = local.outputMode === "transcript";
+  const fullLesson = local.outputMode === "lesson";
+  const [transcriptPdfBusy, setTranscriptPdfBusy] = useState(false);
   const markdown = useMemo(
     () =>
       data?.markdownDraft ??
@@ -162,7 +166,8 @@ export default function ProcessingPanel({
     }
   }
   async function preparePdf() {
-    if (!lecture || pdfBusy || pdfController.current) return;
+    if (!lecture || pdfBusy || transcriptPdfBusy || pdfController.current)
+      return;
     setPdfBusy(true);
     const controller = new AbortController();
     pdfController.current = controller;
@@ -274,7 +279,13 @@ export default function ProcessingPanel({
   return (
     <section
       className="processing-panel"
-      aria-label={verbatim ? "Sbobinatura e PDF" : "Trascrizione e dispensa"}
+      aria-label={
+        verbatim
+          ? "Sbobinatura e PDF"
+          : fullLesson
+            ? "Lezione e PDF"
+            : "Trascrizione e dispensa"
+      }
     >
       {!lecture && !busy && (
         <>
@@ -283,16 +294,20 @@ export default function ProcessingPanel({
               ? data
                 ? "Riprendi la sbobinatura"
                 : "Dall’audio alla sbobinatura"
-              : data
-                ? "Riprendi la tua dispensa"
-                : "Dall’audio agli appunti"}
+              : fullLesson
+                ? data
+                  ? "Riprendi la lezione"
+                  : "Dall’audio alla lezione completa"
+                : data
+                  ? "Riprendi la tua dispensa"
+                  : "Dall’audio agli appunti"}
           </h3>
           <p className="local-note">
             {verbatim ? (
               "L’audio viene trascritto da Groq. La sbobinatura conserva il testo riconosciuto e le lingue originali, senza riassumerlo né riscriverlo. Non usa i modelli per gli appunti. I passaggi incerti sono segnalati; puoi correggere il testo prima del PDF."
             ) : (
               <>
-                L’audio viene trascritto da Groq. OpenAI crea gli appunti; in
+                L’audio viene trascritto da Groq. OpenAI crea la lezione; in
                 caso di indisponibilità subentra Groq gratuito, poi OpenRouter
                 per blocchi prolungati. Il testo resta in questo browser e in
                 una cache server privata per massimo 15 minuti. Le quote
@@ -303,14 +318,16 @@ export default function ProcessingPanel({
           </p>
           <button
             className="button full-width"
-            disabled={!completeAudio || saving || pdfBusy}
+            disabled={!completeAudio || saving || pdfBusy || transcriptPdfBusy}
             onClick={() => onProcess()}
           >
             {data
               ? "Riprendi / recupera il risultato"
               : verbatim
                 ? "Trascrivi e crea la sbobinatura"
-                : "Trascrivi e crea il Pdf"}
+                : fullLesson
+                  ? "Trascrivi e crea la lezione"
+                  : "Trascrivi e crea il Pdf"}
           </button>
           {local.job.retryAt && (
             <p className="local-note" role="status">
@@ -337,7 +354,7 @@ export default function ProcessingPanel({
               )}
               <button
                 className="button button-secondary"
-                disabled={saving || !attemptsRemaining}
+                disabled={saving || transcriptPdfBusy || !attemptsRemaining}
                 onClick={() => onProcess({ newAttempt: true })}
               >
                 Autorizza un nuovo tentativo
@@ -346,7 +363,7 @@ export default function ProcessingPanel({
                 <>
                   <button
                     className="text-button"
-                    disabled={saving || !attemptsRemaining}
+                    disabled={saving || transcriptPdfBusy || !attemptsRemaining}
                     onClick={() => onProcess({ accurate: true })}
                   >
                     Riprova questo segmento con Whisper V3
@@ -361,7 +378,7 @@ export default function ProcessingPanel({
                   ].includes(local.job.error?.code ?? "") && (
                     <button
                       className="text-button danger"
-                      disabled={saving}
+                      disabled={saving || transcriptPdfBusy}
                       onClick={() => onProcess({ skipFailed: true })}
                     >
                       Segna il segmento come mancante e continua
@@ -420,7 +437,9 @@ export default function ProcessingPanel({
                   ? "La tua sbobinatura"
                   : "Sbobinatura parziale"
                 : lecture.complete
-                  ? "La tua dispensa"
+                  ? fullLesson
+                    ? "La tua lezione"
+                    : "La tua dispensa"
                   : "Dispensa parziale"}
             </h3>
             <span className="status-badge">
@@ -438,7 +457,7 @@ export default function ProcessingPanel({
           <div className="job-actions">
             <button
               className="text-button"
-              disabled={busy || pdfBusy || saving}
+              disabled={busy || pdfBusy || transcriptPdfBusy || saving}
               onClick={() => {
                 setDraft(markdown);
                 setEditing(!editing);
@@ -449,7 +468,9 @@ export default function ProcessingPanel({
                 ? "Annulla modifiche"
                 : verbatim
                   ? "Correggi sbobinatura"
-                  : "Modifica appunti"}
+                  : fullLesson
+                    ? "Modifica lezione"
+                    : "Modifica appunti"}
             </button>
             <button
               className="text-button"
@@ -470,10 +491,16 @@ export default function ProcessingPanel({
             {!pdfUrl && (
               <button
                 className="button button-secondary"
-                disabled={busy || pdfBusy || editing || saving}
+                disabled={
+                  busy || pdfBusy || transcriptPdfBusy || editing || saving
+                }
                 onClick={() => void preparePdf()}
               >
-                {pdfBusy ? "Preparazione PDF…" : "Prepara PDF"}
+                {pdfBusy
+                  ? "Preparazione PDF…"
+                  : fullLesson
+                    ? "Prepara PDF lezione"
+                    : "Prepara PDF"}
               </button>
             )}
             {pdfBusy && (
@@ -519,7 +546,7 @@ export default function ProcessingPanel({
                 href={pdfUrl}
                 download={`${filename}.pdf`}
               >
-                Scarica PDF
+                {fullLesson ? "Scarica PDF lezione" : "Scarica PDF"}
               </a>
               <a
                 className="text-button"
@@ -534,7 +561,11 @@ export default function ProcessingPanel({
           {editing ? (
             <div className="notes-editor">
               <label>
-                {verbatim ? "Testo della sbobinatura" : "Appunti in Markdown"}
+                {verbatim
+                  ? "Testo della sbobinatura"
+                  : fullLesson
+                    ? "Lezione in Markdown"
+                    : "Appunti in Markdown"}
                 <textarea
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
@@ -553,7 +584,7 @@ export default function ProcessingPanel({
               </p>
               <button
                 className="button"
-                disabled={saving || busy}
+                disabled={saving || busy || transcriptPdfBusy || pdfBusy}
                 onClick={() => void saveDraft()}
               >
                 {saving ? "Salvataggio…" : "Salva modifiche sul dispositivo"}
@@ -566,6 +597,8 @@ export default function ProcessingPanel({
                   <h3>Sbobinatura</h3>
                   <pre className="verbatim-preview">{markdown}</pre>
                 </>
+              ) : fullLesson ? (
+                <LessonPreview text={markdown} />
               ) : (
                 <ReactMarkdown
                   skipHtml
@@ -596,6 +629,7 @@ export default function ProcessingPanel({
                     disabled={
                       busy ||
                       pdfBusy ||
+                      transcriptPdfBusy ||
                       saving ||
                       (data!.attempts[`stt-${chunk.index}`] ?? 0) >=
                         MAX_ATTEMPTS - 1
@@ -610,6 +644,16 @@ export default function ProcessingPanel({
               );
             })}
         </>
+      )}
+      {fullLesson && data?.transcriptDocument && (
+        <TranscriptDownload
+          key={data.transcriptDocument.updatedAt}
+          local={local}
+          disabled={busy || pdfBusy || saving || editing}
+          onError={onError}
+          onSaved={onSaved}
+          onBusyChange={setTranscriptPdfBusy}
+        />
       )}
     </section>
   );

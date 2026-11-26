@@ -11,6 +11,13 @@ export default function OutputModePicker({
   locked?: boolean;
   onChange: (mode: OutputMode) => void;
 }) {
+  if (value === "summary" && locked)
+    return (
+      <p className="local-note">
+        Documento creato con una versione precedente. Le nuove lezioni usano i
+        formati Lezione o Sbobinatura.
+      </p>
+    );
   return (
     <fieldset className="output-mode-picker" disabled={disabled || locked}>
       <legend>Che documento vuoi creare?</legend>
@@ -18,9 +25,9 @@ export default function OutputModePicker({
         {(
           [
             [
-              "summary",
-              "Riassunto",
-              "Appunti organizzati in capitoli, concetti chiave e glossario.",
+              "lesson",
+              "Lezione",
+              "Lezione completa con correzioni motivate, approfondimenti e domande di ripasso. Include il PDF della sbobinatura.",
             ],
             [
               "transcript",

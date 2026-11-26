@@ -78,7 +78,7 @@ export class MathRegistry {
     `${this.prefix}(\\d+)${this.suffix}`,
     "g",
   );
-  protect(text: string) {
+  protect(text: string, keepInline = false) {
     return splitMath(text)
       .map((piece) => {
         if ("text" in piece) return piece.text;
@@ -92,7 +92,7 @@ export class MathRegistry {
           this.expressions.push(piece.math);
         }
         const token = `${this.prefix}${id}${this.suffix}`;
-        return piece.math.display ? `\n\n${token}\n\n` : token;
+        return piece.math.display && !keepInline ? `\n\n${token}\n\n` : token;
       })
       .join("");
   }

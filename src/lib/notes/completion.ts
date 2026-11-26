@@ -6,6 +6,7 @@ import {
 import { validateNotesOutput } from "./request";
 import { outputError } from "./validation";
 import { sourceMapOutput } from "./source-contract";
+import { acceptLessonOutput } from "@/lib/lesson/validation";
 
 /** No partial JSON, guessed fields, text excerpts or model-error strings. */
 export function acceptNotesCompletion(
@@ -56,6 +57,7 @@ export function acceptNotesCompletion(
       },
     );
   }
+  if (input.documentStyle === "lesson-v1" && input.mode === "notes") return acceptLessonOutput(input, raw);
   const mapped =
     input.mode === "notes" &&
     raw &&

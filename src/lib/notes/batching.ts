@@ -15,7 +15,12 @@ import type { TranscriptSegment } from "@/lib/shared/types";
 export const NOTES_BATCH_RESERVATION = 5500;
 type Context = Pick<
   NotesRequest,
-  "jobId" | "title" | "subject" | "languagePolicy"
+  | "jobId"
+  | "title"
+  | "subject"
+  | "languagePolicy"
+  | "documentStyle"
+  | "lessonContext"
 >;
 const yieldToBrowser = () =>
   new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -35,18 +40,42 @@ export async function groupTextSources(
 ): Promise<TextUnit[]> {
   const units: TextUnit[] = [];
   let pending: SourceItem[] = [];
-  const prefix = mode === "notes" ? "batch" : "batch-outline";
+  const effectiveContext =
+    context.documentStyle === "lesson-v1"
+      ? {
+          ...context,
+          lessonContext: (context.lessonContext ?? "").slice(
+            0,
+            profile === "groq" || mode === "outline" ? 700 : 120000,
+          ),
+        }
+      : context;
+  const contextId =
+    context.documentStyle === "lesson-v1"
+      ? digest([
+          {
+            id: profile,
+            text: effectiveContext.lessonContext ?? "",
+            uncertain: false,
+          },
+        ]).slice(0, 8)
+      : "";
+  const prefix = `${context.documentStyle === "lesson-v1" ? `lesson3-${contextId}-` : ""}${mode === "notes" ? "batch" : "batch-outline"}`;
   const input = (items: SourceItem[]): NotesRequest => ({
-    ...context,
+    ...effectiveContext,
     mode,
     attempt: 2,
     unitId: unitId(prefix, startIndex + units.length, items),
     sources: items,
   });
   const fits = (items: SourceItem[]) =>
-    items.length <= 30 &&
+    items.length <= (context.documentStyle === "lesson-v1" ? 16 : 30) &&
     utf8Bytes(JSON.stringify(input(items))) <=
-      (profile === "large" ? 60_000 : 14_000) &&
+      (profile === "large"
+        ? context.documentStyle === "lesson-v1"
+          ? 500_000
+          : 60_000
+        : 14_000) &&
     (profile === "large" ||
       buildNotesRequest(input(items)).tokenUpperBound <=
         NOTES_BATCH_RESERVATION);
@@ -87,7 +116,11 @@ export async function planNotes(
     sourceDigest = digest(sources);
   const profile = data.notesBudgetProfile ?? "groq";
   const budgetRevision =
-    profile === "large" ? "cascade-large-math-v2" : NOTES_BUDGET_REVISION;
+    context.documentStyle === "lesson-v1"
+      ? `lesson-v1-${profile}`
+      : profile === "large"
+        ? "cascade-large-math-v2"
+        : NOTES_BUDGET_REVISION;
   if (
     data.notesPlan?.version === "bpe-v1" &&
     data.notesPlan.sourceDigest === sourceDigest

@@ -338,7 +338,8 @@ test("The mode picker has accessible exclusive choices and the header shows rele
       onChange: () => {},
     }),
   );
-  assert(html.includes("Riassunto") && html.includes("Sbobinatura"));
+  assert(html.includes("Lezione") && html.includes("Sbobinatura"));
+  assert(!html.includes("Riassunto"));
   assert.match(
     html,
     /checked=""[^>]*value="transcript"|value="transcript"[^>]*checked=""/,
@@ -346,5 +347,5 @@ test("The mode picker has accessible exclusive choices and the header shows rele
   assert(html.includes("<fieldset"));
   const header = renderToStaticMarkup(createElement(StudioApp));
   assert(header.indexOf("logo-navbar.webp") < header.indexOf("Ver "));
-  assert(header.includes("2.0.1"));
+  assert(header.includes("3.0.0"));
 });

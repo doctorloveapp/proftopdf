@@ -65,10 +65,31 @@ export async function renderLecturePdf(
   const heading = protect(documentHeading(document));
   const protectedTitle = protect(document.title);
   const protectedSubject = protect(document.subject);
-  const markup = protect(
+  const rawMarkup =
     markdown ??
-      (verbatim ? transcriptBody(document) : documentMarkdown(document)),
-  );
+    (verbatim ? transcriptBody(document) : documentMarkdown(document));
+  // Display TeX inside a table cell must not insert blank lines into its row.
+  // Outside tables the existing display-equation layout remains unchanged.
+  const protectLessonMarkup = (text: string) => {
+    const parts: string[] = [];
+    let prose: string[] = [];
+    const flush = () => {
+      if (prose.length) parts.push(protect(prose.join("\n")));
+      prose = [];
+    };
+    for (const line of text.split("\n")) {
+      if (line.trim().startsWith("|")) {
+        flush();
+        parts.push(registry.protect(line, true));
+      } else prose.push(line);
+    }
+    flush();
+    return parts.join("\n");
+  };
+  const markup =
+    document.outputMode === "lesson"
+      ? protectLessonMarkup(rawMarkup)
+      : protect(rawMarkup);
   let mathEngine: typeof import("./math-engine") | undefined;
   const graphics: MathGraphic[] = [];
   if (registry.expressions.length) {
@@ -354,7 +375,7 @@ export async function renderLecturePdf(
   function partialNotice() {
     if (document.complete) return;
     const lines = wrap(
-      `${verbatim ? "SBOBINATURA" : "DISPENSA"} PARZIALE - Alcuni segmenti non sono stati trascritti. Consultare i passaggi da verificare.`,
+      `${verbatim ? "SBOBINATURA" : document.outputMode === "lesson" ? "LEZIONE" : "DISPENSA"} PARZIALE - Alcuni segmenti non sono stati trascritti. Consultare i passaggi da verificare.`,
       9,
       WIDTH - 2 * MARGIN - 20,
     );
@@ -388,7 +409,7 @@ export async function renderLecturePdf(
             text,
           })),
       ]
-    : markdownBlocks(markup);
+    : markdownBlocks(markup, document.outputMode === "lesson");
   // Canonical first line even for a saved draft from the previous renderer.
   if (blocks[0]?.kind === "heading" && blocks[0].text === heading)
     blocks.shift();
@@ -407,7 +428,194 @@ export async function renderLecturePdf(
   partialNotice();
   // Measure the real wrapped content, including mathematical ascent/descent.
   // Consecutive headings travel with the first body lines, not just each other.
+  function tableLayout(block: MarkdownBlock) {
+    const columns = block.columns!,
+      rows = block.rows!;
+    const size = 8.5,
+      padding = 6,
+      width = WIDTH - 2 * MARGIN;
+    const weights = columns.map((text, c) =>
+      Math.sqrt(
+        Math.min(
+          180,
+          Math.max(text.length, ...rows.map((row) => row[c].length), 10),
+        ),
+      ),
+    );
+    const total = weights.reduce((a, b) => a + b, 0);
+    const widths = weights.map(
+      (w) => width * (0.25 / columns.length + (0.75 * w) / total),
+    );
+    const lineAdvance = (lines: Line[][]) =>
+      Math.max(
+        size * 1.45,
+        ...lines.flatMap((cell) =>
+          cell.map((line) => {
+            const m = metrics(line, size);
+            return m.advance + m.extra;
+          }),
+        ),
+      );
+    const header = columns.map((text, c) =>
+      wrap(text, size, widths[c] - padding * 2, true),
+    );
+    const headerAdvance = lineAdvance(header),
+      headerHeight =
+        Math.max(...header.map((cell) => cell.length)) * headerAdvance +
+        padding * 2;
+    const body = rows.map((row) => {
+      const lines = row.map((text, c) =>
+        wrap(text, size, widths[c] - padding * 2),
+      );
+      return {
+        lines,
+        advance: lineAdvance(lines),
+        count: Math.max(...lines.map((cell) => cell.length)),
+      };
+    });
+    if (headerHeight > 180)
+      throw new Error("PDF_TABLE_LAYOUT: header_too_tall");
+    const firstHeight =
+      (body[0]?.count ?? 1) * (body[0]?.advance ?? 13) + padding * 2;
+    const minimumHeight =
+      headerHeight +
+      (firstHeight <= TOP - BOTTOM - headerHeight
+        ? firstHeight
+        : Math.min(2, body[0]?.count ?? 1) * (body[0]?.advance ?? 13) +
+          padding * 2);
+    return {
+      widths,
+      header,
+      headerAdvance,
+      headerHeight,
+      body,
+      size,
+      padding,
+      minimumHeight,
+    };
+  }
+  function paintCell(
+    line: Line,
+    x: number,
+    baseline: number,
+    size: number,
+    color: ReturnType<typeof rgb>,
+  ) {
+    for (const run of line.runs) {
+      if ("math" in run)
+        mathEngine!.drawMath(
+          page,
+          run.math,
+          x,
+          baseline,
+          run.scale,
+          color,
+          regular,
+        );
+      else
+        page.drawText(run.text, {
+          x,
+          y: baseline,
+          size,
+          font: run.font,
+          color,
+        });
+      x += run.width;
+    }
+  }
+  function drawTable(table: ReturnType<typeof tableLayout>) {
+    const { size, padding, widths } = table;
+    function paint(
+      cells: Line[][],
+      offset: number,
+      count: number,
+      advance: number,
+      header: boolean,
+      row: number,
+    ) {
+      const height = count * advance + padding * 2,
+        top = y;
+      let x = MARGIN;
+      cells.forEach((lines, c) => {
+        page.drawRectangle({
+          x,
+          y: top - height,
+          width: widths[c],
+          height,
+          color: header ? teal : row % 2 ? rgb(0.95, 0.97, 0.98) : rgb(1, 1, 1),
+          borderColor: rgb(0.8, 0.85, 0.87),
+          borderWidth: 0.5,
+        });
+        lines.slice(offset, offset + count).forEach((line, i) => {
+          paintCell(
+            line,
+            x + padding,
+            top - padding - i * advance - metrics(line, size).ascent,
+            size,
+            header ? rgb(1, 1, 1) : ink,
+          );
+        });
+        x += widths[c];
+      });
+      y -= height;
+    }
+    function header() {
+      paint(
+        table.header,
+        0,
+        Math.max(...table.header.map((c) => c.length)),
+        table.headerAdvance,
+        true,
+        0,
+      );
+    }
+    const minimum = table.minimumHeight;
+    if (y - minimum < BOTTOM) newPage();
+    header();
+    table.body.forEach((row, index) => {
+      const fullHeight = row.count * row.advance + 2 * padding;
+      if (
+        y - fullHeight < BOTTOM &&
+        fullHeight <= TOP - BOTTOM - table.headerHeight
+      ) {
+        newPage();
+        header();
+      }
+      let offset = 0;
+      while (offset < row.count) {
+        let count = Math.min(
+          row.count - offset,
+          Math.floor((y - BOTTOM - 2 * padding) / row.advance),
+        );
+        if (count < 1) {
+          newPage();
+          header();
+          count = Math.min(
+            row.count - offset,
+            Math.floor((y - BOTTOM - 2 * padding) / row.advance),
+          );
+        }
+        if (count < 1) throw new Error("PDF_TABLE_LAYOUT: cell_too_tall");
+        paint(row.lines, offset, count, row.advance, false, index);
+        offset += count;
+        if (offset < row.count) {
+          newPage();
+          header();
+        }
+      }
+    });
+    y -= 12;
+  }
   const layouts = blocks.map((block) => {
+    if (block.kind === "table")
+      return {
+        size: 8.5,
+        marker: undefined,
+        indent: 0,
+        lines: [] as Line[],
+        before: 6,
+        table: tableLayout(block),
+      };
     const heading = block.kind === "heading";
     const size = heading
       ? block.level === 1
@@ -430,6 +638,7 @@ export async function renderLecturePdf(
       indent,
       lines: wrap(block.text, size, WIDTH - 2 * MARGIN - indent, heading),
       before: heading ? size * 0.75 + (block.level === 1 ? 10 : 6) : 0,
+      table: undefined,
     };
   });
   function headingFits(index: number) {
@@ -437,6 +646,7 @@ export async function renderLecturePdf(
     for (let next = index; next < blocks.length; next++) {
       const layout = layouts[next];
       cursor -= layout.before;
+      if (layout.table) return cursor - layout.table.minimumHeight >= BOTTOM;
       const isHeading = blocks[next].kind === "heading";
       // draw() keeps the final two paragraph lines together. With exactly
       // three lines it needs all three, otherwise its widow rule could leave
@@ -462,7 +672,10 @@ export async function renderLecturePdf(
       block.text === "Dispensa parziale: sono presenti segmenti non trascritti."
     )
       continue;
-    if (block.kind === "heading") {
+    if (block.kind === "table") {
+      y -= layouts[index].before;
+      drawTable(layouts[index].table!);
+    } else if (block.kind === "heading") {
       if (!headingFits(index) && y < TOP) {
         newPage();
         headingsMoved++;
@@ -476,7 +689,11 @@ export async function renderLecturePdf(
         lines,
         size,
         MARGIN + indent,
-        block.kind === "quote" ? amber : ink,
+        block.kind === "quote"
+          ? block.text.startsWith("Approfondimento (integrazione)")
+            ? teal
+            : amber
+          : ink,
         marker,
         block.kind === "quote",
       );

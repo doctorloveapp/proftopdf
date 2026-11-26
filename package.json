@@ -1,6 +1,6 @@
 {
   "name": "proftopdf",
-  "version": "2.0.1",
+  "version": "3.0.0",
   "private": true,
   "engines": {
     "node": "22.x"
@@ -34,6 +34,8 @@
     "benchmark:llm-cascade": "node --import tsx scripts/benchmark-llm-cascade.mts",
     "verify:pdf": "node --import tsx scripts/verify-pdf.mjs",
     "verify:transcript-pdf": "node --import tsx scripts/verify-transcript-pdf.mts",
+    "verify:lesson-pdf": "node --import tsx scripts/verify-lesson-pdf.mts",
+    "verify:lesson": "node --conditions=react-server --import tsx scripts/verify-lesson.mts",
     "assets:generate": "node scripts/generate-brand-assets.mjs",
     "test": "node --import tsx --test tests/unit/*.test.ts"
   },

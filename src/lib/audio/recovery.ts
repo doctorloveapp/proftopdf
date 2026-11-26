@@ -47,6 +47,7 @@ export function beginAudioRepair(local: LocalJob, fromIndex: number) {
   local.job.completedNotesUnitIds = [];
   local.job.retryAt = null;
   local.pdfExport = undefined;
+  local.transcriptPdfExport = undefined;
   const data = local.processing;
   if (data) {
     data.transcripts = Object.fromEntries(
@@ -67,6 +68,7 @@ export function beginAudioRepair(local: LocalJob, fromIndex: number) {
     delete data.quotaBlockedUnitId;
     delete data.notesPlan;
     delete data.document;
+    delete data.transcriptDocument;
     delete data.markdownDraft;
     // Keep usage identities: notes unit IDs hash their source content. A cache
     // replay of an identical unit must not be counted as a second paid call.

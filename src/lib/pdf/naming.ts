@@ -30,7 +30,11 @@ export function documentFileStem(document: Identity) {
       .trim();
   const label = [
     clean(document.subject),
-    ...(document.outputMode === "transcript" ? ["Sbobinatura"] : []),
+    ...(document.outputMode === "transcript"
+      ? ["Sbobinatura"]
+      : document.outputMode === "lesson"
+        ? ["Lezione"]
+        : []),
     clean(document.title) || "Lezione",
   ]
     .filter(Boolean)

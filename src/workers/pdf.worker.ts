@@ -44,6 +44,9 @@ worker.onmessage = async ({
     if (native.startsWith("PDF_UNSUPPORTED_GLYPH")) {
       code = "PDF_UNSUPPORTED_GLYPH";
       message = `I font PDF disponibili non contengono un simbolo (${native.split(" ").at(-1)}). Il testo è salvato: esporta il log oppure modifica il simbolo e riprova solo "Prepara PDF", senza rifare la trascrizione.`;
+    } else if (/^PDF_TABLE_/.test(native)) {
+      code = "PDF_TABLE_LAYOUT";
+      message = "Una tabella non può essere impaginata: controlla numero di colonne e dimensione delle celle nel testo modificato. La lezione e la sbobinatura sono conservate.";
     } else if (/^PDF_MATH_/.test(native)) {
       code = native.startsWith("PDF_MATH_LAYOUT")
         ? "PDF_MATH_LAYOUT"

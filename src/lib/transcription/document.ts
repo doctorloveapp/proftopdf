@@ -89,7 +89,8 @@ export function transcriptBody(document: LectureDocument) {
             ? `[Da verificare: ${block.text}]`
             : block.type === "paragraph" || block.type === "key-concept"
               ? block.content.map((p) => p.text).join("")
-              : block.items
+              : block.type === "table" ? [block.columns, ...block.rows].map(row => row.join(" | ")).join("\n")
+              : block.type === "addition" ? block.text : block.items
                   .map((item) => item.map((p) => p.text).join(""))
                   .join("\n"),
         ),

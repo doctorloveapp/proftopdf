@@ -43,9 +43,10 @@ export function transcriptionContext(profile: TranscriptionProfile) {
       return undefined;
   }
 }
-export function notesLanguageGuidance(subject: string) {
-  const common =
+export function notesLanguageGuidance(subject: string, contextualCorrections = false) {
+  let common =
     "Conserva la lingua delle fonti: italiano in italiano, inglese in inglese, latino in latino, greco in greco. Non tradurre né italianizzare termini, citazioni o interi passaggi; conserva solo le traduzioni già presenti nelle fonti. Non ricostruire parole incerte.";
+  if (contextualCorrections) common = common.replace("Non ricostruire parole incerte.", "Le ricostruzioni dubbie devono restare ipotesi esplicite nel registro delle correzioni.");
   switch (transcriptionProfile(subject)) {
     case "english":
       return `${common} Inglese: mantieni anche frasi, esempi e spiegazioni interamente inglesi in inglese.`;

@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
     const cascade =
       request.headers.get("x-notes-routing-version") === LLM_ROUTING_REVISION;
     const parsed = notesRequestSchema.safeParse(
-      await readSmallJson(request, cascade ? 64000 : 16000),
+      await readSmallJson(request, cascade ? 512000 : 16000),
     );
     if (!parsed.success)
       throw new RouteError(

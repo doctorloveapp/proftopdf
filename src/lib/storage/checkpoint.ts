@@ -32,7 +32,7 @@ const chunkSchema = z
 const schema = z
   .object({
     schema: z.literal("proftopdf/checkpoint/v1"),
-    outputMode: z.enum(["summary", "transcript"]).optional(),
+    outputMode: z.enum(["lesson", "summary", "transcript"]).optional(),
     title: z.string().min(1).max(200),
     subject: z.string().max(200),
     language: z.enum(["it", "auto"]),

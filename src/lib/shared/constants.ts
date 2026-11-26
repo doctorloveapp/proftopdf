@@ -1,5 +1,5 @@
 export const APP_NAME = "ProfToPdf";
-export const APP_VERSION = "2.0.1";
+export const APP_VERSION = "3.0.0";
 export const PRODUCTION_ORIGIN = "https://proftopdf.velodent.eu";
 export const GROQ_API_ORIGIN = "https://api.groq.com";
 

@@ -55,6 +55,19 @@ export interface TranscriptSegment {
 
 export type InlineContent = { text: string; bold?: boolean; italic?: boolean };
 export type DocumentBlock =
+  | {
+      type: "table";
+      title: string;
+      columns: string[];
+      rows: string[][];
+      sourceSegmentIds: string[];
+    }
+  | {
+      type: "addition";
+      title: string;
+      text: string;
+      sourceSegmentIds: string[];
+    }
   | { type: "paragraph"; content: InlineContent[]; sourceSegmentIds: string[] }
   | {
       type: "list";
@@ -77,7 +90,7 @@ export interface LectureSection {
   sourceSegmentIds: string[];
 }
 
-export type OutputMode = "summary" | "transcript";
+export type OutputMode = "lesson" | "summary" | "transcript";
 
 export interface LectureDocument {
   /** Absent on existing documents, which remain summaries. */

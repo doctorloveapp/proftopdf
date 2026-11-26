@@ -27,6 +27,7 @@ import { transcriptionProfile } from "@/lib/shared/lecture";
 import type { PreparationProgress } from "./prepare-audio";
 import { mergeTranscripts } from "@/lib/transcription/merge";
 import { assembleTranscriptDocument } from "@/lib/transcription/document";
+import { enrichLesson, lessonContext } from "@/lib/lesson/assemble";
 import {
   materializeSections,
   buildOutlineUnits,
@@ -367,6 +368,8 @@ export async function processLecture(
       delete data.transcripts[chunk.id];
       data.failedChunkIndex = chunk.index;
       delete data.document;
+      delete data.transcriptDocument;
+      delete current.transcriptPdfExport;
       delete data.markdownDraft;
     }
     if (options.newAttempt || options.accurate) {
@@ -435,6 +438,8 @@ export async function processLecture(
       if (response.sha256 !== chunk.sha256)
         throw new Error("Risposta riferita a un segmento diverso.");
       data.transcripts[chunk.id] = response;
+      delete data.transcriptDocument;
+      delete current.transcriptPdfExport;
       delete data.failedChunkIndex;
       current.job.completedChunkIds = chunks
         .filter((c) => data.transcripts[c.id]?.sha256 === c.sha256)
@@ -454,15 +459,17 @@ export async function processLecture(
         });
     }
     const segments = mergeTranscripts(current.manifest, data.transcripts);
+    data.transcriptDocument ??= assembleTranscriptDocument({
+      jobId: current.job.id,
+      title: current.title,
+      subject: current.subject,
+      language: current.manifest.language,
+      segments,
+    });
+    await save("transcribing");
     if (current.outputMode === "transcript") {
       abortIfNeeded(combined);
-      data.document = assembleTranscriptDocument({
-        jobId: current.job.id,
-        title: current.title,
-        subject: current.subject,
-        language: current.manifest.language,
-        segments,
-      });
+      data.document = data.transcriptDocument;
       delete data.failedChunkIndex;
       delete data.failedUnitId;
       current.job.error = null;
@@ -494,6 +501,12 @@ export async function processLecture(
       jobId: current.job.id,
       title: current.title,
       subject: current.subject,
+      ...(current.outputMode === "lesson"
+        ? {
+            documentStyle: "lesson-v1" as const,
+            lessonContext: lessonContext(segments),
+          }
+        : {}),
       ...(current.manifest.language === "auto"
         ? { languagePolicy: "original" as const }
         : {}),
@@ -573,6 +586,17 @@ export async function processLecture(
               attempt,
               title: current.title,
               subject: current.subject,
+              ...(current.outputMode === "lesson"
+                ? {
+                    documentStyle: "lesson-v1" as const,
+                    lessonContext: context.lessonContext?.slice(
+                      0,
+                      mode === "outline" || data.notesBudgetProfile === "groq"
+                        ? 700
+                        : 120000,
+                    ),
+                  }
+                : {}),
               ...(current.manifest.language === "auto"
                 ? { languagePolicy: "original" as const }
                 : {}),
@@ -654,11 +678,15 @@ export async function processLecture(
       outlines: data.outlines,
       outlineUnits,
     });
+    if (current.outputMode === "lesson")
+      data.document = enrichLesson(data.document, units, data.notes, segments);
     current.job.error = null;
     current.job.retryAt = null;
     fraction = 1;
     message = data.document.complete
-      ? "La dispensa è pronta"
+      ? current.outputMode === "lesson"
+        ? "La lezione è pronta"
+        : "La dispensa è pronta"
       : "Dispensa parziale pronta: contiene segmenti mancanti";
     await save("completed");
     log("processing.complete", {

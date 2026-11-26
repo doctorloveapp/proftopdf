@@ -39,8 +39,8 @@ const labels: Partial<Record<ProcessingStage, string>> = {
   cancelled: "Annullata",
   transcribing: "Trascrizione",
   "waiting-quota": "In attesa della quota",
-  "generating-notes": "Creazione dispensa",
-  completed: "Dispensa pronta",
+  "generating-notes": "Creazione lezione",
+  completed: "Lezione pronta",
 };
 const size = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
 const minutes = (seconds: number) => `${Math.ceil(seconds / 60)} min`;
@@ -55,7 +55,7 @@ export default function StudioWorkspace({
   const state = useAudioJob();
   const [editorOpen, setEditorOpen] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
-  const [outputMode, setOutputMode] = useState<OutputMode>("summary");
+  const [outputMode, setOutputMode] = useState<OutputMode>("lesson");
   const metadataDiagnostics = useRef(new Map<File, AudioDetails[]>());
   const recordMetadata = useCallback((file: File, details: AudioDetails) => {
     const previous = metadataDiagnostics.current.get(file) ?? [];
@@ -147,7 +147,7 @@ export default function StudioWorkspace({
     setFiles([]);
     setTitle("");
     setSubject("");
-    setOutputMode("summary");
+    setOutputMode("lesson");
     setNotice("");
     state.setError("");
   }
@@ -536,7 +536,13 @@ export default function StudioWorkspace({
               )}
             {selected && (
               <OutputModePicker
-                value={selected.outputMode ?? "summary"}
+                value={
+                  selected.processing
+                    ? (selected.outputMode ?? "summary")
+                    : selected.outputMode === "transcript"
+                      ? "transcript"
+                      : "lesson"
+                }
                 disabled={state.busy || storageBusy}
                 locked={Boolean(selected.processing)}
                 onChange={(mode) => void changeOutputMode(mode)}
@@ -651,7 +657,7 @@ export default function StudioWorkspace({
                       : selected?.job.stage === "completed"
                         ? selected.outputMode === "transcript"
                           ? "La sbobinatura è pronta."
-                          : "La dispensa è pronta."
+                          : "La lezione è pronta."
                         : selected?.job.stage === "ready"
                           ? "La registrazione è pronta."
                           : "Ripartiamo dal lavoro salvato."}
@@ -683,7 +689,7 @@ export default function StudioWorkspace({
                     : selected?.job.stage === "completed"
                       ? selected.outputMode === "transcript"
                         ? "Sbobinatura salvata. Puoi correggere il testo e scaricare il PDF."
-                        : "Appunti salvati. Puoi modificarli e scaricare il PDF."
+                        : "Lezione salvata. Puoi modificarla e scaricare i PDF."
                       : selected?.job.stage === "ready"
                         ? "Puoi avviare la trascrizione e creare il documento scelto."
                         : selected?.job.retryAt
@@ -737,7 +743,21 @@ export default function StudioWorkspace({
                 csrfToken={csrfToken}
                 key={selected.job.id}
                 onProcess={(options) => {
-                  void state.process(selected, csrfToken, options);
+                  void (async () => {
+                    const local =
+                      !selected.processing &&
+                      selected.outputMode !== "lesson" &&
+                      selected.outputMode !== "transcript"
+                        ? await saveOutputMode(selected.job.id, "lesson")
+                        : selected;
+                    await state.process(local, csrfToken, options);
+                  })().catch((error) =>
+                    state.setError(
+                      error instanceof Error
+                        ? error.message
+                        : "Avvio non riuscito.",
+                    ),
+                  );
                   scrollToControl("lecture-progress", true);
                 }}
                 onSaved={state.refresh}

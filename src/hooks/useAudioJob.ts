@@ -79,7 +79,7 @@ export function useAudioJob() {
       subject: string,
       existing?: LocalJob,
       metadataDiagnostics: AudioDetails[] = [],
-      outputMode: OutputMode = "summary",
+      outputMode: OutputMode = "lesson",
     ) => {
       if (!files.length) return;
       if (active.current) return;

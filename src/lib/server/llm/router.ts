@@ -130,7 +130,10 @@ export async function routeNotes(input: NotesRequest, owner: string) {
         const unit = `${LLM_ROUTING_REVISION}:${id}:${provider}:${round}:${providerModel(provider)}`;
         const legId = operationFingerprint([owner, input.jobId, "notes", unit]);
         const legFingerprint = operationFingerprint([unit, fingerprint]);
-        const common = buildNotesRequest(input);
+        const common = buildNotesRequest(
+          input,
+          provider === "openai" ? "native" : "compact",
+        );
         const maxOutput =
           provider === "openai"
             ? openAiNotesPayload(input).max_output_tokens

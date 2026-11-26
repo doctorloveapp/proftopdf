@@ -19,6 +19,8 @@ const fields = new Set([
   "sectionIds",
   "sourceNotes",
   "sourceId",
+  "sourceSections", "tables", "columns", "rows", "sectionIndex", "additions",
+  "corrections", "original", "corrected", "reason", "confidence", "questions", "question",
 ]);
 export function schemaDiagnostics(
   issues: z.core.$ZodIssue[],

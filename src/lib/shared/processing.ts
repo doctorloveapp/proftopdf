@@ -40,6 +40,8 @@ export const notesRequestSchema = z
     title: z.string().min(1).max(200),
     subject: z.string().max(200),
     languagePolicy: z.literal("original").optional(),
+    documentStyle: z.literal("lesson-v1").optional(),
+    lessonContext: z.string().max(120000).optional(),
     sources: z.array(sourceItemSchema).min(1).max(30),
   })
   .strict();
@@ -79,6 +81,24 @@ export const notesOutputSchema = z
   .strict();
 export type NotesOutput = z.infer<typeof notesOutputSchema> & {
   usage?: NotesUsage;
+  lesson?: {
+    tables: {
+      sectionIndex: number;
+      title: string;
+      columns: string[];
+      rows: string[][];
+    }[];
+    additions: { sectionIndex: number; title: string; text: string }[];
+    corrections: {
+      sourceId: string;
+      original: string;
+      corrected: string;
+      reason: string;
+      confidence: "high" | "low";
+      quoteVerified?: boolean;
+    }[];
+    questions: { question: string; sourceIds: string[] }[];
+  };
 };
 export const outlineOutputSchema = z
   .object({
@@ -129,6 +149,7 @@ export interface ProcessingData {
   notes: Record<string, NotesOutput>;
   outlines: Record<string, OutlineOutput>;
   document?: LectureDocument;
+  transcriptDocument?: LectureDocument;
   failedChunkIndex?: number;
   failedUnitId?: string;
   quotaBlockedUnitId?: string;

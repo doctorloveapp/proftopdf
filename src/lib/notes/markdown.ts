@@ -2,6 +2,21 @@ import type { LectureDocument, InlineContent } from "@/lib/shared/types";
 import { timestamp } from "@/lib/transcription/merge";
 import { documentHeading } from "@/lib/pdf/naming";
 import { transcriptBody } from "@/lib/transcription/document";
+import { splitMath } from "@/lib/pdf/math-spans";
+const tableCell = (text: string) => {
+  try {
+    return splitMath(text)
+      .map((p) =>
+        "math" in p
+          ? `${p.math.display ? "\\[" : "\\("}${p.math.tex}${p.math.display ? "\\]" : "\\)"}`
+          : p.text.replace(/\|/g, "\\|"),
+      )
+      .join("")
+      .replace(/[\r\n]+/g, " ");
+  } catch {
+    return text.replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ");
+  }
+};
 const content = (parts: InlineContent[]) =>
   parts
     .map((p) => (p.bold ? `**${p.text}**` : p.italic ? `*${p.text}*` : p.text))
@@ -11,21 +26,41 @@ export function documentMarkdown(document: LectureDocument) {
     return `# ${documentHeading(document)}\n\n# Sbobinatura\n\n## ${document.title}\n\n${transcriptBody(document)}\n`;
   const lines = [
     `# ${documentHeading(document)}`,
-    `# ${document.title}`,
+    document.outputMode === "lesson"
+      ? `# Lezione\n\n## ${document.title}`
+      : `# ${document.title}`,
     !document.complete
       ? "> Dispensa parziale: sono presenti segmenti non trascritti."
+      : "",
+    document.outputMode === "lesson"
+      ? "> Lezione rielaborata dalla sbobinatura. Le correzioni sono interpretazioni proposte; gli approfondimenti sono integrazioni generate e non verifiche su fonti esterne. La sbobinatura originale è disponibile separatamente."
       : "",
     "## Sommario",
     ...document.sections
       .filter((s) => s.level === 1)
       .map((s, i) => `${i + 1}. ${s.title}`),
   ];
-  for (const section of document.sections) {
+  const review =
+    document.outputMode === "lesson"
+      ? document.sections.find((s) => s.id === "lesson-review")
+      : undefined;
+  const sections = document.sections.filter((s) => s !== review);
+  const appendSection = (section: LectureDocument["sections"][number]) => {
     lines.push(
       `${"#".repeat(Math.min(3, section.level + 1))} ${section.title}`,
     );
     for (const block of section.blocks) {
-      if (block.type === "list")
+      if (block.type === "table") {
+        const cell = tableCell;
+        lines.push(
+          `### ${block.title}`,
+          `| ${block.columns.map(cell).join(" | ")} |\n| ${block.columns.map(() => "---").join(" | ")} |\n${block.rows.map((row) => `| ${row.map(cell).join(" | ")} |`).join("\n")}`,
+        );
+      } else if (block.type === "addition")
+        lines.push(
+          `> Approfondimento (integrazione): **${block.title}**. ${block.text}`,
+        );
+      else if (block.type === "list")
         lines.push(
           block.items
             .map(
@@ -43,7 +78,8 @@ export function documentMarkdown(document: LectureDocument) {
             : content(block.content),
         );
     }
-  }
+  };
+  for (const section of sections) appendSection(section);
   if (document.glossary.length) {
     lines.push("## Glossario");
     for (const term of document.glossary)
@@ -58,16 +94,22 @@ export function documentMarkdown(document: LectureDocument) {
       ),
     );
   }
+  if (review) appendSection(review);
   return lines.filter(Boolean).join("\n\n") + "\n";
 }
 export interface MarkdownBlock {
-  kind: "heading" | "paragraph" | "bullet" | "quote";
+  kind: "heading" | "paragraph" | "bullet" | "quote" | "table";
   text: string;
   level?: number;
   marker?: string;
+  columns?: string[];
+  rows?: string[][];
 }
 // Deliberately small, plain-text PDF subset: no arbitrary HTML/remote resources.
-export function markdownBlocks(markdown: string): MarkdownBlock[] {
+export function markdownBlocks(
+  markdown: string,
+  tables = false,
+): MarkdownBlock[] {
   const result: MarkdownBlock[] = [];
   let paragraph: string[] = [];
   const flush = () => {
@@ -75,7 +117,52 @@ export function markdownBlocks(markdown: string): MarkdownBlock[] {
       result.push({ kind: "paragraph", text: paragraph.join(" ") });
     paragraph = [];
   };
-  for (const line of markdown.replace(/\r/g, "").split("\n")) {
+  const sourceLines = markdown.replace(/\r/g, "").split("\n");
+  const cells = (line: string) => {
+    const value = line.trim().replace(/^\|/, "").replace(/\|$/, ""),
+      result = [""];
+    let parts;
+    try {
+      parts = splitMath(value);
+    } catch {
+      parts = [{ text: value }];
+    }
+    for (const part of parts) {
+      if ("math" in part)
+        result[result.length - 1] +=
+          `${part.math.display ? "\\[" : "\\("}${part.math.tex}${part.math.display ? "\\]" : "\\)"}`;
+      else {
+        const pieces = part.text
+          .split(/(?<!\\)\|/)
+          .map((text) => text.replace(/\\\|/g, "|"));
+        result[result.length - 1] += pieces[0];
+        result.push(...pieces.slice(1));
+      }
+    }
+    return result.map((s) => s.trim());
+  };
+  for (let index = 0; index < sourceLines.length; index++) {
+    const line = sourceLines[index];
+    if (
+      tables &&
+      line.trim().startsWith("|") &&
+      /^\s*\|?\s*:?-{3,}:?\s*\|/.test(sourceLines[index + 1] ?? "")
+    ) {
+      const columns = cells(line),
+        rows: string[][] = [];
+      if (columns.length < 2 || columns.length > 4)
+        throw new Error("PDF_TABLE_LAYOUT: invalid_columns");
+      flush();
+      index++;
+      while (sourceLines[index + 1]?.trim().startsWith("|")) {
+        const row = cells(sourceLines[++index]);
+        if (row.length !== columns.length)
+          throw new Error("PDF_TABLE_LAYOUT: unequal_columns");
+        rows.push(row);
+      }
+      result.push({ kind: "table", text: "", columns, rows });
+      continue;
+    }
     const heading = line.match(/^(#{1,3})\s+(.+)$/),
       bullet = line.match(/^\s*(?:[-*]|\d+[.)])\s+(.+)$/);
     if (!line.trim()) {
