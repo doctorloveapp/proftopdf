@@ -12,12 +12,76 @@ import { renderLecturePdf } from "../../src/lib/pdf/render";
 import { createPdf } from "../../src/lib/pdf/client";
 import { documentMarkdown } from "../../src/lib/notes/markdown";
 import type { LectureDocument } from "../../src/lib/shared/types";
+import {
+  assembleTranscriptDocument,
+  transcriptBody,
+} from "../../src/lib/transcription/document";
 
 const bytes = Promise.all(
   ["NotoSans-Regular.ttf", "NotoSans-Bold.ttf", "NotoSansMath-Regular.ttf"].map(
     (name) => readFile(`public/fonts/${name}`),
   ),
 );
+test("Transcript PDF keeps literal Markdown, links, repetitions and unfinished TeX; plain edits replace the body only", async () => {
+  const [regular, bold] = await bytes;
+  const original = String.raw`Ehm, allora, allora. **parola** [sito](https://example.invalid) \(testo non chiuso`;
+  const doc = assembleTranscriptDocument({
+    jobId: crypto.randomUUID(),
+    title: "La rivoluzione",
+    subject: "Storia",
+    language: "auto",
+    segments: [
+      {
+        id: "s0",
+        chunkId: "c0",
+        startSeconds: 0,
+        endSeconds: 30,
+        text: original,
+        status: "confirmed",
+      },
+    ],
+  });
+  doc.createdAt = "2026-11-26T12:00:00Z";
+  for (const draft of [undefined, "Testo corretto. **letterale**"]) {
+    const result = await renderLecturePdf(doc, draft, { regular, bold });
+    const pdf = await PDFDocument.load(result);
+    pdf.registerFontkit(fontkit);
+    const textFont = await pdf.embedFont(regular, { subset: false });
+    const headingFont = await pdf.embedFont(bold, { subset: false });
+    const streams = pdf
+      .getPages()
+      .flatMap((page) => {
+        const contents = page.node.Contents();
+        const values =
+          contents instanceof PDFArray
+            ? contents.asArray()
+            : contents
+              ? [contents]
+              : [];
+        return values.map((value) => {
+          const stream = pdf.context.lookup(value);
+          assert(stream instanceof PDFRawStream);
+          return Buffer.from(decodePDFRawStream(stream).decode()).toString(
+            "latin1",
+          );
+        });
+      })
+      .join("\n");
+    assert.equal(pdf.getTitle(), "Sbobinatura - La rivoluzione");
+    assert(streams.includes(headingFont.encodeText("Sbobinatura").toString()));
+    assert(streams.includes(headingFont.encodeText("26/11/2026").toString()));
+    for (const token of (draft ?? original).split(/\s+/))
+      assert(streams.includes(textFont.encodeText(token).toString()), token);
+    if (draft)
+      assert(!streams.includes(textFont.encodeText("**parola**").toString()));
+    assert.equal(
+      doc.sections[0].blocks[0].type === "paragraph" &&
+        doc.sections[0].blocks[0].content[0].text,
+      original,
+    );
+    assert(transcriptBody(doc).includes(original));
+  }
+});
 function document(text: string): LectureDocument {
   return {
     version: 1,

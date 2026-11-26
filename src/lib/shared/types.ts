@@ -77,7 +77,11 @@ export interface LectureSection {
   sourceSegmentIds: string[];
 }
 
+export type OutputMode = "summary" | "transcript";
+
 export interface LectureDocument {
+  /** Absent on existing documents, which remain summaries. */
+  outputMode?: OutputMode;
   version: 1;
   jobId: string;
   title: string;

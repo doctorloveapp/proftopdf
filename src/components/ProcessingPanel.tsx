@@ -11,6 +11,7 @@ import {
   type LocalJob,
 } from "@/lib/storage/jobs";
 import { documentMarkdown } from "@/lib/notes/markdown";
+import { transcriptBody } from "@/lib/transcription/document";
 import {
   mergeTranscripts,
   transcriptText,
@@ -66,9 +67,16 @@ export default function ProcessingPanel({
   const mounted = useRef(true);
   const data = local.processing,
     lecture = data?.document;
+  const verbatim = local.outputMode === "transcript";
   const markdown = useMemo(
-    () => data?.markdownDraft ?? (lecture ? documentMarkdown(lecture) : ""),
-    [data?.markdownDraft, lecture],
+    () =>
+      data?.markdownDraft ??
+      (lecture
+        ? verbatim
+          ? transcriptBody(lecture)
+          : documentMarkdown(lecture)
+        : ""),
+    [data?.markdownDraft, lecture, verbatim],
   );
   const [draft, setDraft] = useState(markdown);
   useEffect(() => {
@@ -128,6 +136,7 @@ export default function ProcessingPanel({
       title: local.title,
       subject: local.subject,
       createdAt: local.job.createdAt,
+      outputMode: local.outputMode,
     },
   );
   async function saveDraft() {
@@ -263,18 +272,34 @@ export default function ProcessingPanel({
   }
   if (!completeAudio && !data) return null;
   return (
-    <section className="processing-panel" aria-label="Trascrizione e dispensa">
+    <section
+      className="processing-panel"
+      aria-label={verbatim ? "Sbobinatura e PDF" : "Trascrizione e dispensa"}
+    >
       {!lecture && !busy && (
         <>
           <h3>
-            {data ? "Riprendi la tua dispensa" : "Dall’audio agli appunti"}
+            {verbatim
+              ? data
+                ? "Riprendi la sbobinatura"
+                : "Dall’audio alla sbobinatura"
+              : data
+                ? "Riprendi la tua dispensa"
+                : "Dall’audio agli appunti"}
           </h3>
           <p className="local-note">
-            L’audio viene trascritto da Groq. OpenAI crea gli appunti; in caso
-            di indisponibilità subentra Groq gratuito, poi OpenRouter per
-            blocchi prolungati. Il testo resta in questo browser e in una cache
-            server privata per massimo 15 minuti. Le quote gratuite possono
-            richiedere attese: tieni la pagina aperta oppure riprendi più tardi.
+            {verbatim ? (
+              "L’audio viene trascritto da Groq. La sbobinatura conserva il testo riconosciuto e le lingue originali, senza riassumerlo né riscriverlo. Non usa i modelli per gli appunti. I passaggi incerti sono segnalati; puoi correggere il testo prima del PDF."
+            ) : (
+              <>
+                L’audio viene trascritto da Groq. OpenAI crea gli appunti; in
+                caso di indisponibilità subentra Groq gratuito, poi OpenRouter
+                per blocchi prolungati. Il testo resta in questo browser e in
+                una cache server privata per massimo 15 minuti. Le quote
+                gratuite possono richiedere attese: tieni la pagina aperta
+                oppure riprendi più tardi.
+              </>
+            )}
           </p>
           <button
             className="button full-width"
@@ -283,7 +308,9 @@ export default function ProcessingPanel({
           >
             {data
               ? "Riprendi / recupera il risultato"
-              : "Trascrivi e crea il Pdf"}
+              : verbatim
+                ? "Trascrivi e crea la sbobinatura"
+                : "Trascrivi e crea il Pdf"}
           </button>
           {local.job.retryAt && (
             <p className="local-note" role="status">
@@ -353,8 +380,10 @@ export default function ProcessingPanel({
               (r) => r.status === "transcribed",
             ).length
           }{" "}
-          di {local.manifest.chunks.length} segmenti trascritti ·{" "}
-          {Object.keys(data.notes).length} unità di appunti salvate.
+          di {local.manifest.chunks.length} segmenti trascritti
+          {!verbatim && (
+            <> · {Object.keys(data.notes).length} unità di appunti salvate.</>
+          )}
         </p>
       )}
       {data &&
@@ -386,17 +415,24 @@ export default function ProcessingPanel({
         <>
           <div className="panel-heading">
             <h3>
-              {lecture.complete ? "La tua dispensa" : "Dispensa parziale"}
+              {verbatim
+                ? lecture.complete
+                  ? "La tua sbobinatura"
+                  : "Sbobinatura parziale"
+                : lecture.complete
+                  ? "La tua dispensa"
+                  : "Dispensa parziale"}
             </h3>
             <span className="status-badge">
-              {lecture.sections.filter((s) => s.level === 1).length} capitoli
+              {lecture.sections.filter((s) => s.level === 1).length}{" "}
+              {verbatim ? "intervalli" : "capitoli"}
             </span>
           </div>
           {lecture.gaps.length > 0 && (
             <p className="feedback" role="status">
               Sono presenti {lecture.gaps.length} passaggi da verificare nella
-              registrazione originale. I riferimenti sono riportati negli
-              appunti e nel PDF.
+              registrazione originale. I riferimenti sono riportati negli testo
+              e nel PDF.
             </p>
           )}
           <div className="job-actions">
@@ -409,19 +445,27 @@ export default function ProcessingPanel({
               }}
             >
               {" "}
-              {editing ? "Annulla modifiche" : "Modifica appunti"}
+              {editing
+                ? "Annulla modifiche"
+                : verbatim
+                  ? "Correggi sbobinatura"
+                  : "Modifica appunti"}
             </button>
             <button
               className="text-button"
               disabled={editing}
               onClick={() =>
                 download(
-                  new Blob([markdown], { type: "text/markdown;charset=utf-8" }),
-                  `${filename}.md`,
+                  new Blob([markdown], {
+                    type: verbatim
+                      ? "text/plain;charset=utf-8"
+                      : "text/markdown;charset=utf-8",
+                  }),
+                  `${filename}.${verbatim ? "txt" : "md"}`,
                 )
               }
             >
-              Scarica Markdown
+              {verbatim ? "Scarica testo" : "Scarica Markdown"}
             </button>
             {!pdfUrl && (
               <button
@@ -490,7 +534,7 @@ export default function ProcessingPanel({
           {editing ? (
             <div className="notes-editor">
               <label>
-                Appunti in Markdown
+                {verbatim ? "Testo della sbobinatura" : "Appunti in Markdown"}
                 <textarea
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
@@ -498,8 +542,14 @@ export default function ProcessingPanel({
                 />
               </label>
               <p className="local-note">
-                Il PDF supporta titoli H1-H3, paragrafi, grassetti, elenchi e
-                citazioni. HTML e risorse esterne non vengono caricati.
+                {verbatim ? (
+                  "Correggi le parole riconosciute. Il PDF mantiene intestazione, materia, titolo e testo, senza interpretare il contenuto come Markdown."
+                ) : (
+                  <>
+                    Il PDF supporta titoli H1-H3, paragrafi, grassetti, elenchi
+                    e citazioni. HTML e risorse esterne non vengono caricati.
+                  </>
+                )}
               </p>
               <button
                 className="button"
@@ -511,15 +561,22 @@ export default function ProcessingPanel({
             </div>
           ) : (
             <article className="notes-preview">
-              <ReactMarkdown
-                skipHtml
-                components={{
-                  a: ({ children }) => <span>{children}</span>,
-                  img: () => null,
-                }}
-              >
-                {markdown}
-              </ReactMarkdown>
+              {verbatim ? (
+                <>
+                  <h3>Sbobinatura</h3>
+                  <pre className="verbatim-preview">{markdown}</pre>
+                </>
+              ) : (
+                <ReactMarkdown
+                  skipHtml
+                  components={{
+                    a: ({ children }) => <span>{children}</span>,
+                    img: () => null,
+                  }}
+                >
+                  {markdown}
+                </ReactMarkdown>
+              )}
             </article>
           )}
           {Object.entries(data!.transcripts)

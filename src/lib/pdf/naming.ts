@@ -1,6 +1,9 @@
 import type { LectureDocument } from "@/lib/shared/types";
 
-type Identity = Pick<LectureDocument, "subject" | "title" | "createdAt">;
+type Identity = Pick<
+  LectureDocument,
+  "subject" | "title" | "createdAt" | "outputMode"
+>;
 export function creationDate(createdAt: string) {
   const date = new Date(createdAt);
   if (!Number.isFinite(date.getTime()))
@@ -25,7 +28,11 @@ export function documentFileStem(document: Identity) {
       .replace(/\s+/g, " ")
       .replace(/[. ]+$/g, "")
       .trim();
-  const label = [clean(document.subject), clean(document.title) || "Lezione"]
+  const label = [
+    clean(document.subject),
+    ...(document.outputMode === "transcript" ? ["Sbobinatura"] : []),
+    clean(document.title) || "Lezione",
+  ]
     .filter(Boolean)
     .join(" - ");
   // Slash is a path separator on mobile/desktop: use the same Italian order

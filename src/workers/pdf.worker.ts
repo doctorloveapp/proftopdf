@@ -36,14 +36,14 @@ worker.onmessage = async ({
     const buffer = new Uint8Array(bytes).buffer;
     worker.postMessage({ ok: true, buffer }, [buffer]);
   } catch (error) {
+    const verbatim = data.document.outputMode === "transcript";
     const native =
       error instanceof Error ? error.message : "Unknown worker error";
     let code = "PDF_RENDER_FAILED",
-      message =
-        "Generazione PDF non riuscita. Esporta il log diagnostico; puoi comunque scaricare gli appunti Markdown.";
+      message = `Generazione PDF non riuscita. Esporta il log diagnostico; puoi comunque scaricare ${verbatim ? "il testo della sbobinatura" : "gli appunti Markdown"}.`;
     if (native.startsWith("PDF_UNSUPPORTED_GLYPH")) {
       code = "PDF_UNSUPPORTED_GLYPH";
-      message = `I font PDF disponibili non contengono un simbolo (${native.split(" ").at(-1)}). Gli appunti sono salvati: esporta il log oppure modifica il simbolo e riprova solo "Prepara PDF", senza rifare la trascrizione.`;
+      message = `I font PDF disponibili non contengono un simbolo (${native.split(" ").at(-1)}). Il testo è salvato: esporta il log oppure modifica il simbolo e riprova solo "Prepara PDF", senza rifare la trascrizione.`;
     } else if (/^PDF_MATH_/.test(native)) {
       code = native.startsWith("PDF_MATH_LAYOUT")
         ? "PDF_MATH_LAYOUT"

@@ -66,7 +66,77 @@ a:focus-visible {
 }
 .brand {
   display: inline-flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.brand-version {
+  font-size: 0.65rem;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.output-mode-picker {
+  border: 0;
+  padding: 0;
+  margin: 22px 0;
+  min-width: 0;
+}
+.output-mode-picker legend {
+  font-size: 1rem;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.output-mode-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.output-mode-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.output-mode-option.is-selected {
+  border-color: var(--brand);
+  background: #edf6fa;
+}
+.output-mode-option input {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0;
+  margin: 3px 0 0;
+  flex: 0 0 18px;
+  accent-color: var(--brand);
+}
+.output-mode-option strong,
+.output-mode-option small {
+  display: block;
+}
+.output-mode-option small {
+  margin-top: 5px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.output-mode-picker:disabled .output-mode-option {
+  cursor: default;
+}
+.verbatim-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  line-height: 1.8;
+}
+@media (max-width: 540px) {
+  .output-mode-options {
+    grid-template-columns: 1fr;
+  }
 }
 .brand img {
   max-width: 100%;

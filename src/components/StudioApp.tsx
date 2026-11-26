@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, ClientApiError, type SessionInfo } from "@/lib/client/api";
 import StudioWorkspace from "./StudioWorkspace";
 import InstallApp from "./InstallApp";
+import { APP_VERSION } from "@/lib/shared/constants";
 
 export default function StudioApp() {
   const [session, setSession] = useState<SessionInfo | null>(null);
@@ -104,6 +105,7 @@ export default function StudioApp() {
             priority
             unoptimized
           />
+          <span className="brand-version">Ver {APP_VERSION}</span>
         </a>
         {session ? (
           <button

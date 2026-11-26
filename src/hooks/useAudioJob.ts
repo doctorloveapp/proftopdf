@@ -14,6 +14,7 @@ import {
 import { createAudioLog } from "@/lib/audio/diagnostics";
 import { audioFailure } from "@/lib/audio/errors";
 import type { AudioDetails } from "@/lib/audio/errors";
+import type { OutputMode } from "@/lib/shared/types";
 import {
   processLecture,
   type ProcessingOptions,
@@ -78,6 +79,7 @@ export function useAudioJob() {
       subject: string,
       existing?: LocalJob,
       metadataDiagnostics: AudioDetails[] = [],
+      outputMode: OutputMode = "summary",
     ) => {
       if (!files.length) return;
       if (active.current) return;
@@ -96,6 +98,7 @@ export function useAudioJob() {
       const id = crypto.randomUUID(),
         now = new Date().toISOString();
       const local: LocalJob = existing ?? {
+        outputMode,
         title: (title.trim() || "Nuova lezione").slice(0, 200),
         subject: subject.trim(),
         pdfGenerationTracked: true,

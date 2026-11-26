@@ -1,11 +1,14 @@
 import type { LectureDocument, InlineContent } from "@/lib/shared/types";
 import { timestamp } from "@/lib/transcription/merge";
 import { documentHeading } from "@/lib/pdf/naming";
+import { transcriptBody } from "@/lib/transcription/document";
 const content = (parts: InlineContent[]) =>
   parts
     .map((p) => (p.bold ? `**${p.text}**` : p.italic ? `*${p.text}*` : p.text))
     .join("");
 export function documentMarkdown(document: LectureDocument) {
+  if (document.outputMode === "transcript")
+    return `# ${documentHeading(document)}\n\n# Sbobinatura\n\n## ${document.title}\n\n${transcriptBody(document)}\n`;
   const lines = [
     `# ${documentHeading(document)}`,
     `# ${document.title}`,

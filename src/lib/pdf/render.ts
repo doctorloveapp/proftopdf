@@ -1,7 +1,12 @@
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import type { LectureDocument } from "@/lib/shared/types";
-import { documentMarkdown, markdownBlocks } from "@/lib/notes/markdown";
+import {
+  documentMarkdown,
+  markdownBlocks,
+  type MarkdownBlock,
+} from "@/lib/notes/markdown";
+import { transcriptBody } from "@/lib/transcription/document";
 import { inline } from "@/lib/notes/assemble";
 import { documentHeading } from "./naming";
 import type { PdfDiagnostic } from "./diagnostics";
@@ -23,12 +28,13 @@ interface Line {
   width: number;
   availableWidth: number;
 }
-function clean(text: string) {
-  return text
-    .replace(/[\u2010-\u2015\u2212]/g, "-")
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/[\u0000-\u001f]/g, " ")
-    .replace(/\s+/g, " ");
+function clean(text: string, literal = false) {
+  const value = literal
+    ? text
+    : text
+        .replace(/[\u2010-\u2015\u2212]/g, "-")
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+  return value.replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ");
 }
 export async function renderLecturePdf(
   document: LectureDocument,
@@ -41,9 +47,10 @@ export async function renderLecturePdf(
     onDiagnostic?: PdfDiagnostic;
   },
 ) {
+  const verbatim = document.outputMode === "transcript";
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
-  pdf.setTitle(document.title);
+  pdf.setTitle(verbatim ? `Sbobinatura - ${document.title}` : document.title);
   pdf.setAuthor("ProfToPdf");
   pdf.setSubject(document.subject);
   pdf.setLanguage("it");
@@ -54,10 +61,14 @@ export async function renderLecturePdf(
   const regularChars = new Set(regular.getCharacterSet()),
     boldChars = new Set(bold.getCharacterSet());
   const registry = new MathRegistry();
-  const heading = registry.protect(documentHeading(document));
-  const protectedTitle = registry.protect(document.title);
-  const protectedSubject = registry.protect(document.subject);
-  const markup = registry.protect(markdown ?? documentMarkdown(document));
+  const protect = (text: string) => (verbatim ? text : registry.protect(text));
+  const heading = protect(documentHeading(document));
+  const protectedTitle = protect(document.title);
+  const protectedSubject = protect(document.subject);
+  const markup = protect(
+    markdown ??
+      (verbatim ? transcriptBody(document) : documentMarkdown(document)),
+  );
   let mathEngine: typeof import("./math-engine") | undefined;
   const graphics: MathGraphic[] = [];
   if (registry.expressions.length) {
@@ -83,9 +94,12 @@ export async function renderLecturePdf(
   const missing = new Set(
     Array.from(
       clean(
-        registry.plain(
-          `${heading} ${protectedTitle} ${protectedSubject} ${markup}`,
-        ),
+        verbatim
+          ? `${heading} ${protectedTitle} ${protectedSubject} ${markup}`
+          : registry.plain(
+              `${heading} ${protectedTitle} ${protectedSubject} ${markup}`,
+            ),
+        verbatim,
       ),
     )
       .map((char) => char.codePointAt(0)!)
@@ -182,9 +196,13 @@ export async function renderLecturePdf(
       if (line.runs.length) lines.push(line);
       line = { runs: [], width: 0, availableWidth: width };
     };
-    for (const part of inline(clean(text))) {
+    for (const part of verbatim
+      ? [{ text: clean(text, true) }]
+      : inline(clean(text))) {
       const font = allBold || part.bold ? bold : regular;
-      for (const piece of registry.parts(part.text)) {
+      for (const piece of verbatim
+        ? [{ text: part.text }]
+        : registry.parts(part.text)) {
         if ("index" in piece) {
           const math = graphics[piece.index];
           const factor = Math.min(1, width / (math.width * size));
@@ -336,7 +354,7 @@ export async function renderLecturePdf(
   function partialNotice() {
     if (document.complete) return;
     const lines = wrap(
-      "DISPENSA PARZIALE - Alcuni segmenti non sono stati trascritti. Consultare i passaggi da verificare.",
+      `${verbatim ? "SBOBINATURA" : "DISPENSA"} PARZIALE - Alcuni segmenti non sono stati trascritti. Consultare i passaggi da verificare.`,
       9,
       WIDTH - 2 * MARGIN - 20,
     );
@@ -351,7 +369,26 @@ export async function renderLecturePdf(
     draw(lines, 9, MARGIN + 10, amber);
     y -= 12;
   }
-  const blocks = markdownBlocks(markup);
+  // Literal transcript paragraphs bypass Markdown/TeX parsing completely. The
+  // plain draft can be corrected without accidentally deleting spoken symbols.
+  const blocks: MarkdownBlock[] = verbatim
+    ? [
+        { kind: "heading", level: 1, text: "Sbobinatura" },
+        { kind: "heading", level: 2, text: document.title },
+        ...markup
+          .split(/\n\s*\n/)
+          .filter((text) => text.trim())
+          .map((text) => ({
+            kind: /^\[\d{2,3}:\d{2} - \d{2,3}:\d{2}\]$/.test(text)
+              ? ("heading" as const)
+              : text.startsWith("[Da verificare:")
+                ? ("quote" as const)
+                : ("paragraph" as const),
+            level: 3,
+            text,
+          })),
+      ]
+    : markdownBlocks(markup);
   // Canonical first line even for a saved draft from the previous renderer.
   if (blocks[0]?.kind === "heading" && blocks[0].text === heading)
     blocks.shift();
@@ -447,7 +484,7 @@ export async function renderLecturePdf(
   }
   const pages = pdf.getPages();
   const header = wrap(
-    `ProfToPdf | ${protectedSubject || "Dispensa universitaria"}`,
+    `ProfToPdf | ${verbatim ? "Sbobinatura | " : ""}${protectedSubject || (verbatim ? "Lezione universitaria" : "Dispensa universitaria")}`,
     8,
     WIDTH - 2 * MARGIN,
   )[0];

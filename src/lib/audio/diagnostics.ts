@@ -9,7 +9,7 @@ import {
   type TimingSummary,
 } from "./timing";
 
-export const AUDIO_REVISION = "audio-aac-recovery-2026-11-08-v12";
+export const AUDIO_REVISION = "release-2.0.1-2026-11-26";
 const KEY = "proftopdf:audio-diagnostics:v1";
 const MAX_REPORTS = 5,
   MAX_EVENTS = 200;
@@ -220,6 +220,7 @@ export function exportAudioLog(
               sourceMime: local.manifest.source.mimeType,
               partCount: local.manifest.sources?.length ?? 1,
               stage: local.job.stage,
+              outputMode: local.outputMode ?? "summary",
               repair: local.audioRepair ?? null,
               repairRequestedFrom: local.audioRepairRequestedFrom ?? null,
               failedChunkIndex: local.processing?.failedChunkIndex ?? null,

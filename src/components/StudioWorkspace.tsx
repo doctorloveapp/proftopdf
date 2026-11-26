@@ -7,12 +7,22 @@ import { validateFile } from "@/lib/pipeline/prepare-audio";
 import { appendAudioFiles, validateAudioSelection } from "@/lib/audio/timeline";
 import AudioSelection from "./AudioSelection";
 import AudioPartsList from "./AudioPartsList";
+import OutputModePicker from "./OutputModePicker";
 import type { AudioDetails } from "@/lib/audio/errors";
-import { removeJob, saveJob, type LocalJob } from "@/lib/storage/jobs";
+import {
+  removeJob,
+  saveJob,
+  saveOutputMode,
+  type LocalJob,
+} from "@/lib/storage/jobs";
 import { importCheckpoint, exportCheckpoint } from "@/lib/storage/checkpoint";
 import { exportAudioLog, removeAudioLog } from "@/lib/audio/diagnostics";
 import { audioRepairFrom } from "@/lib/audio/recovery";
-import type { QuotaState, ProcessingStage } from "@/lib/shared/types";
+import type {
+  QuotaState,
+  ProcessingStage,
+  OutputMode,
+} from "@/lib/shared/types";
 import QuotaMeter from "./QuotaMeter";
 import ProcessingPanel from "./ProcessingPanel";
 import { SUBJECTS } from "@/lib/shared/lecture";
@@ -45,6 +55,7 @@ export default function StudioWorkspace({
   const state = useAudioJob();
   const [editorOpen, setEditorOpen] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
+  const [outputMode, setOutputMode] = useState<OutputMode>("summary");
   const metadataDiagnostics = useRef(new Map<File, AudioDetails[]>());
   const recordMetadata = useCallback((file: File, details: AudioDetails) => {
     const previous = metadataDiagnostics.current.get(file) ?? [];
@@ -136,11 +147,12 @@ export default function StudioWorkspace({
     setFiles([]);
     setTitle("");
     setSubject("");
+    setOutputMode("summary");
     setNotice("");
     state.setError("");
   }
   function selectLesson(local: LocalJob) {
-    if (state.busy) return;
+    if (state.busy || storageBusy) return;
     metadataDiagnostics.current.clear();
     state.setSelectedId(local.job.id);
     setEditorOpen(true);
@@ -148,6 +160,24 @@ export default function StudioWorkspace({
     setNotice("");
     state.setError("");
     scrollToControl("lesson-workspace", true);
+  }
+  async function changeOutputMode(mode: OutputMode) {
+    if (state.busy || storageBusy) return;
+    if (!selected) {
+      setOutputMode(mode);
+      return;
+    }
+    setStorageBusy(true);
+    try {
+      await saveOutputMode(selected.job.id, mode);
+      await state.refresh();
+    } catch (error) {
+      state.setError(
+        error instanceof Error ? error.message : "Formato non salvato.",
+      );
+    } finally {
+      setStorageBusy(false);
+    }
   }
   async function deleteSelected() {
     if (!selected || storageBusy) return;
@@ -333,13 +363,16 @@ export default function StudioWorkspace({
                 <button
                   key={local.job.id}
                   onClick={() => selectLesson(local)}
-                  disabled={state.busy}
+                  disabled={state.busy || storageBusy}
                   className={`lesson-item ${local.job.id === state.selectedId ? "is-selected" : ""}`}
                 >
                   <strong>{local.title}</strong>
                   <span>
-                    {labels[local.job.stage] ?? local.job.stage} ·{" "}
-                    {size(local.manifest.source.byteLength)}
+                    {local.job.stage === "completed" &&
+                    local.outputMode === "transcript"
+                      ? "Sbobinatura pronta"
+                      : (labels[local.job.stage] ?? local.job.stage)}{" "}
+                    · {size(local.manifest.source.byteLength)}
                   </span>
                 </button>
               ))
@@ -476,7 +509,10 @@ export default function StudioWorkspace({
                 <span
                   className={`status-badge ${["ready", "completed"].includes(selected.job.stage) ? "is-ready" : ""}`}
                 >
-                  {labels[selected.job.stage] ?? selected.job.stage}
+                  {selected.job.stage === "completed" &&
+                  selected.outputMode === "transcript"
+                    ? "Sbobinatura pronta"
+                    : (labels[selected.job.stage] ?? selected.job.stage)}
                 </span>
               )}
             </div>
@@ -498,6 +534,14 @@ export default function StudioWorkspace({
               (!showAudioPicker || !files.length) && (
                 <AudioPartsList items={selected.manifest.sources} />
               )}
+            {selected && (
+              <OutputModePicker
+                value={selected.outputMode ?? "summary"}
+                disabled={state.busy || storageBusy}
+                locked={Boolean(selected.processing)}
+                onChange={(mode) => void changeOutputMode(mode)}
+              />
+            )}
             {showAudioPicker && (
               <>
                 {needsAudioRepair && (
@@ -517,6 +561,13 @@ export default function StudioWorkspace({
                   onOrder={setFiles}
                   onMetadata={recordMetadata}
                 />
+                {!selected && files.length > 0 && (
+                  <OutputModePicker
+                    value={outputMode}
+                    disabled={state.busy || storageBusy}
+                    onChange={(mode) => void changeOutputMode(mode)}
+                  />
+                )}
                 {!selected && (
                   <div className="lesson-fields">
                     <label>
@@ -566,6 +617,7 @@ export default function StudioWorkspace({
                             (details) => ({ ...details, part }),
                           ),
                         ),
+                        outputMode,
                       );
                       scrollToControl("lecture-progress", true);
                     }
@@ -597,7 +649,9 @@ export default function StudioWorkspace({
                     {state.busy
                       ? (state.progress?.message ?? "Preparazione in corso")
                       : selected?.job.stage === "completed"
-                        ? "La dispensa è pronta."
+                        ? selected.outputMode === "transcript"
+                          ? "La sbobinatura è pronta."
+                          : "La dispensa è pronta."
                         : selected?.job.stage === "ready"
                           ? "La registrazione è pronta."
                           : "Ripartiamo dal lavoro salvato."}
@@ -627,9 +681,11 @@ export default function StudioWorkspace({
                   {state.busy
                     ? "Tieni questa pagina aperta: cambiando app la preparazione va in pausa."
                     : selected?.job.stage === "completed"
-                      ? "Appunti salvati. Puoi modificarli e scaricare il PDF."
+                      ? selected.outputMode === "transcript"
+                        ? "Sbobinatura salvata. Puoi correggere il testo e scaricare il PDF."
+                        : "Appunti salvati. Puoi modificarli e scaricare il PDF."
                       : selected?.job.stage === "ready"
-                        ? "Puoi avviare la trascrizione e creare la dispensa."
+                        ? "Puoi avviare la trascrizione e creare il documento scelto."
                         : selected?.job.retryAt
                           ? `Quota insufficiente: lavoro salvato. Riprendi dal ${new Date(selected.job.retryAt).toLocaleString("it-IT")}. Puoi chiudere l’app durante l’attesa.`
                           : selected?.processing

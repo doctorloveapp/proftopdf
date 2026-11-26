@@ -1,6 +1,6 @@
 {
   "name": "proftopdf",
-  "version": "0.1.0",
+  "version": "2.0.1",
   "private": true,
   "engines": {
     "node": "22.x"
@@ -32,7 +32,8 @@
     "inspect:quota": "node --conditions=react-server --import tsx scripts/inspect-quota.mts",
     "benchmark:notes": "node --import tsx scripts/benchmark-notes.mts",
     "benchmark:llm-cascade": "node --import tsx scripts/benchmark-llm-cascade.mts",
-    "verify:pdf": "node scripts/verify-pdf.mjs",
+    "verify:pdf": "node --import tsx scripts/verify-pdf.mjs",
+    "verify:transcript-pdf": "node --import tsx scripts/verify-transcript-pdf.mts",
     "assets:generate": "node scripts/generate-brand-assets.mjs",
     "test": "node --import tsx --test tests/unit/*.test.ts"
   },
@@ -46,7 +47,7 @@
     "idb": "8.0.4",
     "js-tiktoken": "1.0.21",
     "mathjax-full": "3.2.2",
-    "next": "16.4.2",
+    "next": "16.4.6",
     "openai": "7.36.0",
     "pdf-lib": "1.17.1",
     "react": "19.3.1",

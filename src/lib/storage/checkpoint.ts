@@ -32,6 +32,7 @@ const chunkSchema = z
 const schema = z
   .object({
     schema: z.literal("proftopdf/checkpoint/v1"),
+    outputMode: z.enum(["summary", "transcript"]).optional(),
     title: z.string().min(1).max(200),
     subject: z.string().max(200),
     language: z.enum(["it", "auto"]),
@@ -78,6 +79,7 @@ export function exportCheckpoint(local: LocalJob) {
   return JSON.stringify(
     {
       schema: "proftopdf/checkpoint/v1",
+      outputMode: local.outputMode,
       title: local.title,
       subject: local.subject,
       language: local.manifest.language === "auto" ? "auto" : "it",
@@ -150,6 +152,7 @@ export function importCheckpoint(text: string): LocalJob {
   const id = crypto.randomUUID(),
     now = new Date().toISOString();
   return {
+    ...(data.outputMode ? { outputMode: data.outputMode } : {}),
     title: data.title,
     subject: data.subject,
     pdfGenerationTracked: true,

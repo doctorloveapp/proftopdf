@@ -3,6 +3,7 @@ import type {
   AudioManifest,
   AudioChunk,
   ProcessingJob,
+  OutputMode,
 } from "@/lib/shared/types";
 import type { ProcessingData } from "@/lib/shared/processing";
 import type { TimingSummary } from "@/lib/audio/timing";
@@ -15,6 +16,8 @@ export interface PdfExport {
 }
 
 export interface LocalJob {
+  /** Fixed once processing starts; old lessons default to summary. */
+  outputMode?: OutputMode;
   audioRepairRequestedFrom?: number;
   /** Survives a pause while repairing a legacy audio suffix. */
   audioRepair?: {
@@ -86,6 +89,24 @@ export async function saveJobWithLease(local: LocalJob, token: string) {
   }
   await transaction.objectStore("jobs").put(local);
   await transaction.done;
+}
+/** Save the choice against the latest stored job, never a stale UI copy. */
+export async function saveOutputMode(jobId: string, mode: OutputMode) {
+  if (mode !== "summary" && mode !== "transcript")
+    throw new Error("Formato non valido.");
+  const { local, token } = await acquireStoredJob(jobId);
+  try {
+    if (local.processing)
+      throw new Error(
+        "L’elaborazione è già iniziata: il formato di questa lezione è salvato.",
+      );
+    local.outputMode = mode;
+    local.job.updatedAt = new Date().toISOString();
+    await saveJobWithLease(local, token);
+    return local;
+  } finally {
+    await releaseLease(jobId, token);
+  }
 }
 export async function getChunk(jobId: string, index: number) {
   return (await db()).get("chunks", chunkKey(jobId, index));
@@ -166,7 +187,13 @@ export async function saveMarkdownDraft(
     );
   }
   local.processing.markdownDraft = draft;
-  local.job.updatedAt = new Date().toISOString();
+  // Advance the document revision too: a second tab must not overwrite a
+  // newer correction or export a stale draft with the same PDF receipt ID.
+  const editedAt = new Date(
+    Math.max(Date.now(), Date.parse(expectedDocumentDate) + 1),
+  ).toISOString();
+  local.processing.document.updatedAt = editedAt;
+  local.job.updatedAt = editedAt;
   local.processing.document.updatedAt = local.job.updatedAt;
   await tx.objectStore("jobs").put(local);
   await tx.done;

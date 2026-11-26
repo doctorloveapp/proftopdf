@@ -26,6 +26,7 @@ import type { AudioChunk, ProcessingStage } from "@/lib/shared/types";
 import { transcriptionProfile } from "@/lib/shared/lecture";
 import type { PreparationProgress } from "./prepare-audio";
 import { mergeTranscripts } from "@/lib/transcription/merge";
+import { assembleTranscriptDocument } from "@/lib/transcription/document";
 import {
   materializeSections,
   buildOutlineUnits,
@@ -310,6 +311,7 @@ export async function processLecture(
   }
   try {
     log("processing.start", {
+      outputMode: current.outputMode ?? "summary",
       chunks: current.manifest.chunks.length,
       resume: Object.keys(data.transcripts).length > 0,
     });
@@ -452,6 +454,37 @@ export async function processLecture(
         });
     }
     const segments = mergeTranscripts(current.manifest, data.transcripts);
+    if (current.outputMode === "transcript") {
+      abortIfNeeded(combined);
+      data.document = assembleTranscriptDocument({
+        jobId: current.job.id,
+        title: current.title,
+        subject: current.subject,
+        language: current.manifest.language,
+        segments,
+      });
+      delete data.failedChunkIndex;
+      delete data.failedUnitId;
+      current.job.error = null;
+      current.job.retryAt = null;
+      fraction = 1;
+      message = data.document.complete
+        ? "La sbobinatura è pronta"
+        : "Sbobinatura parziale pronta: contiene segmenti mancanti";
+      await save("completed");
+      log("transcript.document.saved", {
+        sections: data.document.sections.length,
+        segments: segments.length,
+        gaps: data.document.gaps.length,
+      });
+      log("processing.complete", {
+        outputMode: "transcript",
+        sections: data.document.sections.length,
+        gaps: data.document.gaps.length,
+        complete: data.document.complete,
+      });
+      return current;
+    }
     message = "Organizzazione del testo per la creazione degli appunti";
     await save("generating-notes");
     const { planNotes, groupTextSources, splitFailedNotesUnit } =
